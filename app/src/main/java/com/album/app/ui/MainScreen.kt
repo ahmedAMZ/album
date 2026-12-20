@@ -2,10 +2,11 @@ package com.album.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -25,18 +26,14 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.album.app.R
 import com.album.app.data.*
-import com.album.app.util.findActivity
 import com.album.app.util.rememberIntentSenderLauncher
 import kotlinx.coroutines.launch
 
@@ -46,14 +43,15 @@ private val tabs = listOf(
     NavTab(R.string.tab_all, Icons.Filled.PhotoLibrary, Icons.Outlined.PhotoLibrary),
     NavTab(R.string.tab_videos, Icons.Filled.Videocam, Icons.Outlined.Videocam),
     NavTab(R.string.tab_folders, Icons.Filled.Folder, Icons.Outlined.Folder),
-    NavTab(R.string.tab_search, Icons.Filled.Search, Icons.Outlined.Search),
+    NavTab(R.string.tab_favorites, Icons.Filled.Favorite, Icons.Outlined.FavoriteBorder),
 )
+
+private val TOP_BAR_HEIGHT = 56.dp
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit) {
     val ctx = LocalContext.current
-    val view = LocalView.current
     val scope = rememberCoroutineScope()
 
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -63,11 +61,12 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     val byId by vm.byId.collectAsStateWithLifecycle()
     val allEntries by vm.allEntries.collectAsStateWithLifecycle()
     val videoEntries by vm.videoEntries.collectAsStateWithLifecycle()
+    val favoriteEntries by vm.favoriteEntries.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
     val loaded by vm.loaded.collectAsStateWithLifecycle()
 
     val selecting = selected.isNotEmpty()
-    val visible = st.barsVisible || selecting
+    val navVisible = st.barsVisible || selecting
     val folder = st.openFolder
     val page = st.pager.currentPage
     val inTrash = folder?.trash == true
@@ -77,12 +76,20 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
 
     val launchSender = rememberIntentSenderLauncher { vm.clearSelection(); vm.refresh() }
 
-    // Hide / show the status bar together with the floating bar.
-    LaunchedEffect(visible) {
-        val w = ctx.findActivity()?.window ?: return@LaunchedEffect
-        val c = WindowCompat.getInsetsController(w, view)
-        c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (visible) c.show(WindowInsetsCompat.Type.statusBars()) else c.hide(WindowInsetsCompat.Type.statusBars())
+    val photoCount = remember(media) { media.count { !it.isVideo } }
+    val videoCount = remember(media) { media.count { it.isVideo } }
+
+    // True once the big page title has scrolled out of view -> show a compact title in the top bar.
+    val scrolled by remember(page, folder) {
+        derivedStateOf {
+            val s: LazyGridState = when (page) {
+                0 -> st.allGrid
+                1 -> st.videoGrid
+                2 -> if (folder == null) st.folderList else st.folderGrid
+                else -> st.favGrid
+            }
+            s.firstVisibleItemIndex > 0
+        }
     }
 
     val nested = remember {
@@ -110,6 +117,16 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
         }
     }
 
+    val gridPadding = PaddingValues(top = topInset + TOP_BAR_HEIGHT, bottom = bottomInset + 112.dp)
+
+    val pageTitle = when {
+        page == 2 && folder != null -> if (folder.trash) stringResource(R.string.trash) else folder.name
+        page == 0 -> stringResource(R.string.title_all)
+        page == 1 -> stringResource(R.string.tab_videos)
+        page == 2 -> stringResource(R.string.tab_folders)
+        else -> stringResource(R.string.tab_favorites)
+    }
+
     Box(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).nestedScroll(nested),
     ) {
@@ -120,65 +137,82 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
             userScrollEnabled = !selecting && folder == null,
         ) { p ->
             when (p) {
-                0 -> GridPage(vm, allEntries, loaded, st.allGrid, "all", settings, selected, topInset, bottomInset, false, onItemClick)
-                1 -> GridPage(vm, videoEntries, loaded, st.videoGrid, "videos", settings, selected, topInset, bottomInset, false, onItemClick)
+                0 -> GridPage(
+                    vm, allEntries, loaded, st.allGrid, "all", settings, selected, gridPadding, false,
+                    stringResource(R.string.title_all), stringResource(R.string.subtitle_all, photoCount, videoCount),
+                    stringResource(R.string.empty_library), onItemClick,
+                )
+                1 -> GridPage(
+                    vm, videoEntries, loaded, st.videoGrid, "videos", settings, selected, gridPadding, false,
+                    stringResource(R.string.tab_videos), stringResource(R.string.subtitle_videos, videoCount),
+                    stringResource(R.string.empty_library), onItemClick,
+                )
                 2 -> if (folder == null) {
                     FolderList(
                         folders, trash,
                         onOpen = { k -> scope.launch { st.folderGrid.scrollToItem(0) }; st.openFolder = k },
-                        padding = PaddingValues(top = topInset + 72.dp, bottom = bottomInset + 112.dp),
+                        padding = gridPadding,
+                        state = st.folderList,
+                        title = stringResource(R.string.tab_folders),
+                        subtitle = stringResource(R.string.subtitle_folders, folders.size),
                     )
                 } else {
                     val list = remember(media, trash, folder) {
                         if (folder.trash) trash else media.filter { it.bucketId == folder.id }
                     }
                     val entries = remember(list, settings.group, settings.sort) { buildEntries(list, settings.group, settings.sort) }
-                    GridPage(vm, entries, loaded, st.folderGrid, "folder", settings, selected, topInset, bottomInset, folder.trash, onItemClick)
+                    GridPage(
+                        vm, entries, loaded, st.folderGrid, "folder", settings, selected, gridPadding, folder.trash,
+                        if (folder.trash) stringResource(R.string.trash) else folder.name,
+                        stringResource(R.string.items_count, list.size),
+                        stringResource(R.string.empty_library), onItemClick,
+                    )
                 }
-                else -> SearchPage(vm, st, media, settings, selected, topInset, bottomInset, onItemClick)
+                else -> GridPage(
+                    vm, favoriteEntries, loaded, st.favGrid, "favorites", settings, selected, gridPadding, false,
+                    stringResource(R.string.tab_favorites),
+                    stringResource(R.string.items_count, favoriteEntries.count { it is Entry.Item }),
+                    stringResource(R.string.no_favorites), onItemClick,
+                )
             }
         }
 
-        // ---- Top bar ----
+        // ---- Normal top bar: back button, compact title once scrolled, and a clearly visible Sort button ----
         AnimatedVisibility(
-            visible = visible && page != 3,
+            visible = !selecting,
+            modifier = Modifier.align(Alignment.TopStart),
+            enter = fadeIn(), exit = fadeOut(),
+        ) {
+            val showSort = page != 2 || (folder != null && !folder.trash)
+            TopBar(
+                title = pageTitle, scrolled = scrolled, topInset = topInset,
+                onBack = if (page == 2 && folder != null) ({ st.openFolder = null }) else null,
+                onSort = if (showSort) ({ st.showDisplay = true }) else null,
+            )
+        }
+
+        // ---- Selection bar ----
+        AnimatedVisibility(
+            visible = selecting,
             modifier = Modifier.align(Alignment.TopStart),
             enter = slideInVertically { -it } + fadeIn(),
             exit = slideOutVertically { -it } + fadeOut(),
         ) {
             val selItems = selected.mapNotNull { byId[it] }
-            val noActions: @Composable RowScope.() -> Unit = {}
-            val displayButton: @Composable RowScope.() -> Unit = {
-                IconButton(onClick = { st.showDisplay = true }) {
-                    Icon(Icons.Outlined.Tune, stringResource(R.string.display_options))
+            SelectionBar(stringResource(R.string.selected_count, selected.size), topInset, { vm.clearSelection() }) {
+                if (inTrash) {
+                    IconButton({ launchSender(MediaActions.trash(ctx, selItems, false)) }) { Icon(Icons.Outlined.Restore, stringResource(R.string.restore)) }
+                    IconButton({ launchSender(MediaActions.deleteForever(ctx, selItems)) }) { Icon(Icons.Outlined.DeleteForever, stringResource(R.string.delete_forever)) }
+                } else {
+                    IconButton({ MediaActions.share(ctx, selItems) }) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
+                    IconButton({ launchSender(MediaActions.trash(ctx, selItems, true)) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
                 }
-            }
-            when {
-                selecting -> TopBar(stringResource(R.string.selected_count, selected.size), Icons.Filled.Close, { vm.clearSelection() }, topInset) {
-                    if (inTrash) {
-                        IconButton({ launchSender(MediaActions.trash(ctx, selItems, false)) }) { Icon(Icons.Outlined.Restore, stringResource(R.string.restore)) }
-                        IconButton({ launchSender(MediaActions.deleteForever(ctx, selItems)) }) { Icon(Icons.Outlined.DeleteForever, stringResource(R.string.delete_forever)) }
-                    } else {
-                        IconButton({ MediaActions.share(ctx, selItems) }) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
-                        IconButton({ launchSender(MediaActions.trash(ctx, selItems, true)) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
-                    }
-                }
-                page == 2 && folder != null -> TopBar(
-                    if (folder.trash) stringResource(R.string.trash) else folder.name,
-                    Icons.AutoMirrored.Filled.ArrowBack, { st.openFolder = null }, topInset,
-                    actions = if (folder.trash) noActions else displayButton,
-                )
-                else -> TopBar(
-                    stringResource(when (page) { 0 -> R.string.app_name; 1 -> R.string.tab_videos; else -> R.string.tab_folders }),
-                    null, {}, topInset,
-                    actions = if (page < 2) displayButton else noActions,
-                )
             }
         }
 
         // ---- Floating navigation bar ----
         AnimatedVisibility(
-            visible = visible && !selecting,
+            visible = navVisible && !selecting,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically { it * 2 } + fadeIn(),
             exit = slideOutVertically { it * 2 } + fadeOut(),
@@ -197,15 +231,13 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
 
 @Composable
 private fun GridPage(
-    vm: MainViewModel, entries: List<Entry>, loaded: Boolean, state: androidx.compose.foundation.lazy.grid.LazyGridState,
-    origin: String, settings: ViewSettings, selected: Set<Long>, topInset: Dp, bottomInset: Dp, trash: Boolean,
+    vm: MainViewModel, entries: List<Entry>, loaded: Boolean, state: LazyGridState,
+    origin: String, settings: ViewSettings, selected: Set<Long>, padding: PaddingValues, trash: Boolean,
+    title: String, subtitle: String?, emptyText: String,
     onItemClick: (List<Entry>, Media, String, Boolean) -> Unit,
 ) {
-    if (entries.isEmpty()) {
-        Box(Modifier.fillMaxSize(), Alignment.Center) {
-            if (loaded) Text(stringResource(R.string.empty_library), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else CircularProgressIndicator()
-        }
+    if (entries.isEmpty() && !loaded) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
     } else {
         GalleryGrid(
             entries = entries,
@@ -215,26 +247,84 @@ private fun GridPage(
             origin = origin,
             onClick = { m -> onItemClick(entries, m, origin, trash) },
             onLongClick = { m -> vm.toggle(m.id) },
-            padding = PaddingValues(top = topInset + 64.dp, bottom = bottomInset + 112.dp),
+            padding = padding,
             state = state,
+            title = title,
+            subtitle = subtitle,
+            emptyText = emptyText,
         )
     }
 }
 
 @Composable
-private fun TopBar(
-    title: String, navIcon: ImageVector?, onNav: () -> Unit, topInset: Dp,
-    actions: @Composable RowScope.() -> Unit,
-) {
+private fun CircleBarButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick, shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = 2.dp,
+        modifier = Modifier.size(44.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) { Icon(icon, description) }
+    }
+}
+
+@Composable
+private fun TopBar(title: String, scrolled: Boolean, topInset: Dp, onBack: (() -> Unit)?, onSort: (() -> Unit)?) {
+    val bg = MaterialTheme.colorScheme.background
+    val bgAlpha by animateFloatAsState(if (scrolled) 1f else 0f, label = "barBg")
+    Box(
+        Modifier.fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(bg.copy(alpha = 0.97f * bgAlpha), bg.copy(alpha = 0.88f * bgAlpha), Color.Transparent)))
+            .padding(top = topInset, start = 12.dp, end = 12.dp, bottom = 10.dp)
+            .height(TOP_BAR_HEIGHT),
+    ) {
+        if (onBack != null) {
+            Box(Modifier.align(Alignment.CenterStart)) {
+                CircleBarButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), onBack)
+            }
+        }
+        AnimatedVisibility(
+            visible = scrolled,
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 110.dp),
+            enter = fadeIn(), exit = fadeOut(),
+        ) {
+            Text(
+                title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (onSort != null) {
+            Surface(
+                onClick = onSort, shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                shadowElevation = 2.dp,
+                modifier = Modifier.align(Alignment.CenterEnd).height(44.dp),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Outlined.Tune, null, Modifier.size(20.dp))
+                    Text(stringResource(R.string.sort_button), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectionBar(title: String, topInset: Dp, onClose: () -> Unit, actions: @Composable RowScope.() -> Unit) {
     val bg = MaterialTheme.colorScheme.background
     Row(
         Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(bg.copy(alpha = 0.96f), bg.copy(alpha = 0.85f), Color.Transparent)))
-            .padding(top = topInset, start = 8.dp, end = 8.dp, bottom = 12.dp)
-            .height(56.dp),
+            .background(Brush.verticalGradient(listOf(bg.copy(alpha = 0.97f), bg.copy(alpha = 0.88f), Color.Transparent)))
+            .padding(top = topInset, start = 8.dp, end = 8.dp, bottom = 10.dp)
+            .height(TOP_BAR_HEIGHT),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (navIcon != null) IconButton(onNav) { Icon(navIcon, stringResource(R.string.back)) } else Spacer(Modifier.width(12.dp))
+        IconButton(onClose) { Icon(Icons.Filled.Close, stringResource(R.string.close)) }
         Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         actions()
     }

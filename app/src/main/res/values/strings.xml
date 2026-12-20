@@ -4,10 +4,13 @@
     <string name="tab_all">All</string>
     <string name="tab_videos">Videos</string>
     <string name="tab_folders">Folders</string>
-    <string name="tab_search">Search</string>
-    <string name="search_hint">Search photos, videos, folders</string>
-    <string name="search_prompt">Type a file or folder name</string>
-    <string name="no_results">No results</string>
+    <string name="tab_favorites">Favorites</string>
+    <string name="title_all">All media</string>
+    <string name="subtitle_all">%1$d photos, %2$d videos</string>
+    <string name="subtitle_videos">%1$d videos</string>
+    <string name="subtitle_folders">%1$d folders</string>
+    <string name="no_favorites">No favorites yet. Tap the heart on a photo or video to add it here.</string>
+    <string name="sort_button">Sort</string>
     <string name="permission_title">Allow access to your media</string>
     <string name="permission_body">Album needs access to the photos and videos on your device in order to show them. Everything stays on your phone.</string>
     <string name="grant_access">Allow access</string>

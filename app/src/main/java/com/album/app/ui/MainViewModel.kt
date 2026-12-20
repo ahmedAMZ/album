@@ -35,6 +35,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         buildEntries(m.filter { it.isVideo }, g, s)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val favoriteEntries: StateFlow<List<Entry>> = combine(media, layout) { m, (g, s) ->
+        buildEntries(m.filter { it.isFavorite }, g, s)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val folders: StateFlow<List<Folder>> = media.map { list ->
         list.groupBy { it.bucketId }
             .map { (id, l) -> Folder(id, l.first().bucketName, l.size, l.first()) }

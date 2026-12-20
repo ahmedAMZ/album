@@ -17,7 +17,7 @@ class SettingsStore(private val ctx: Context) {
     val flow = ctx.dataStore.data.map { p ->
         ViewSettings(
             columns = p[cols] ?: 4,
-            group = p[group]?.let { runCatching { GroupBy.valueOf(it) }.getOrNull() } ?: GroupBy.DAY,
+            group = p[group]?.let { runCatching { GroupBy.valueOf(it) }.getOrNull() } ?: GroupBy.MONTH,
             sort = p[sort]?.let { runCatching { SortBy.valueOf(it) }.getOrNull() } ?: SortBy.DATE_DESC,
         )
     }

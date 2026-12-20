@@ -28,6 +28,9 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -38,6 +41,27 @@ import kotlinx.coroutines.launch
 
 const val MIN_COLS = 2
 const val MAX_COLS = 8
+
+/** Big centred page title shown at the top of every screen; it scrolls away with the content. */
+@Composable
+fun LargeTitle(title: String, subtitle: String?, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().height(200.dp).padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        if (subtitle != null) {
+            Text(
+                subtitle, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
 
 @Composable
 fun Thumb(m: Media, px: Int, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop) {
@@ -74,6 +98,9 @@ fun GalleryGrid(
     padding: PaddingValues,
     state: LazyGridState,
     modifier: Modifier = Modifier,
+    title: String? = null,
+    subtitle: String? = null,
+    emptyText: String? = null,
 ) {
     val scope = rememberCoroutineScope()
     var acc by remember { mutableFloatStateOf(1f) }
@@ -107,6 +134,16 @@ fun GalleryGrid(
             )
             .graphicsLayer { scaleX = visual; scaleY = visual },
     ) {
+        if (title != null) {
+            item(key = "__title", span = { GridItemSpan(maxLineSpan) }, contentType = "title") { LargeTitle(title, subtitle) }
+        }
+        if (entries.isEmpty() && emptyText != null) {
+            item(key = "__empty", span = { GridItemSpan(maxLineSpan) }, contentType = "empty") {
+                Box(Modifier.fillMaxWidth().height(240.dp).padding(24.dp), Alignment.Center) {
+                    Text(emptyText, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                }
+            }
+        }
         items(
             items = entries,
             key = { it.key },
@@ -116,7 +153,9 @@ fun GalleryGrid(
             when (e) {
                 is Entry.Header -> Text(
                     e.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                     modifier = Modifier.animateItem().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
                 )
                 is Entry.Item -> MediaCell(

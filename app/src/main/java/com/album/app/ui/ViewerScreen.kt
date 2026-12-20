@@ -31,6 +31,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,6 +45,7 @@ import com.album.app.util.rememberIntentSenderLauncher
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -188,7 +190,7 @@ private fun ViewerPage(
         if (m.isVideo) {
             Thumb(
                 m, 1024,
-                Modifier.sharedMedia(sharedKey).fillMaxSize().graphicsLayer { translationY = dragY * 0.6f },
+                Modifier.offset { IntOffset(0, (dragY * 0.6f).roundToInt()) }.sharedMedia(sharedKey).fillMaxSize(),
                 ContentScale.Fit,
             )
             Surface(
@@ -210,11 +212,12 @@ private fun ViewerPage(
             AsyncImage(
                 model = req, contentDescription = m.name, contentScale = ContentScale.Fit,
                 modifier = Modifier
+                    .offset { IntOffset(0, (dragY * 0.6f).roundToInt()) }
                     .sharedMedia(sharedKey)
                     .fillMaxSize()
                     .graphicsLayer {
                         scaleX = scale; scaleY = scale
-                        translationX = offset.x; translationY = offset.y + dragY * 0.6f
+                        translationX = offset.x; translationY = offset.y
                     },
             )
         }

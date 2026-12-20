@@ -26,6 +26,6 @@ enum class SortBy { DATE_DESC, DATE_ASC, PLACE }
 
 data class ViewSettings(
     val columns: Int = 4,
-    val group: GroupBy = GroupBy.DAY,
+    val group: GroupBy = GroupBy.MONTH,
     val sort: SortBy = SortBy.DATE_DESC,
 )

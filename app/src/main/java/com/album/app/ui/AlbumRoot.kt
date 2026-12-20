@@ -1,6 +1,7 @@
 package com.album.app.ui
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
@@ -24,11 +25,11 @@ class MainState(
     val pager: PagerState,
     val allGrid: LazyGridState,
     val videoGrid: LazyGridState,
-    val searchGrid: LazyGridState,
+    val favGrid: LazyGridState,
     val folderGrid: LazyGridState,
+    val folderList: LazyGridState,
 ) {
     var openFolder by mutableStateOf<FolderKey?>(null)
-    var query by mutableStateOf("")
     var barsVisible by mutableStateOf(true)
     var showDisplay by mutableStateOf(false)
 }
@@ -37,13 +38,28 @@ class MainState(
 val LocalSharedScope = compositionLocalOf<SharedTransitionScope?> { null }
 val LocalAnimScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
 
-/** Marks a view as a shared element between the grid thumbnail and the viewer image. */
+const val VIEWER_ANIM_MS = 360
+
+/**
+ * Marks a view as shared between the grid thumbnail and the viewer image.
+ * sharedBounds cross-fades the two images while the bounds move, so closing shrinks the picture
+ * back to its cell smoothly instead of swapping to a differently-cropped copy.
+ */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun Modifier.sharedMedia(key: String): Modifier {
     val s = LocalSharedScope.current ?: return this
     val a = LocalAnimScope.current ?: return this
-    return with(s) { this@sharedMedia.sharedElement(rememberSharedContentState(key), a) }
+    return with(s) {
+        this@sharedMedia.sharedBounds(
+            sharedContentState = rememberSharedContentState(key),
+            animatedVisibilityScope = a,
+            enter = fadeIn(tween(VIEWER_ANIM_MS)),
+            exit = fadeOut(tween(VIEWER_ANIM_MS)),
+            boundsTransform = { _, _ -> tween(durationMillis = VIEWER_ANIM_MS, easing = FastOutSlowInEasing) },
+            zIndexInOverlay = 1f,
+        )
+    }
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalFoundationApi::class)
@@ -53,8 +69,9 @@ fun AlbumRoot(vm: MainViewModel) {
         pager = rememberPagerState { 4 },
         allGrid = rememberLazyGridState(),
         videoGrid = rememberLazyGridState(),
-        searchGrid = rememberLazyGridState(),
+        favGrid = rememberLazyGridState(),
         folderGrid = rememberLazyGridState(),
+        folderList = rememberLazyGridState(),
     ).let { fresh -> remember { fresh } }
 
     var viewer by remember { mutableStateOf<ViewerRequest?>(null) }
@@ -64,7 +81,7 @@ fun AlbumRoot(vm: MainViewModel) {
         SharedTransitionLayout {
             AnimatedContent(
                 targetState = viewer,
-                transitionSpec = { fadeIn(tween(280)) togetherWith fadeOut(tween(280)) },
+                transitionSpec = { fadeIn(tween(VIEWER_ANIM_MS)) togetherWith fadeOut(tween(VIEWER_ANIM_MS)) },
                 label = "viewer",
             ) { req ->
                 CompositionLocalProvider(

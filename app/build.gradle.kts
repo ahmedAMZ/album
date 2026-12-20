@@ -19,13 +19,19 @@ android {
         versionName = System.getenv("VERSION_NAME") ?: "1.0"
     }
     signingConfigs {
-        // Release signing is only configured when the CI/env provides a keystore.
-        if (keystorePath != null) {
-            create("release") {
+        // Every build is signed with the SAME key, so a new APK always installs over the old one as an update.
+        // Priority: keystore from CI secrets, otherwise the keystore committed in the repo (app/album-release.jks).
+        create("release") {
+            if (keystorePath != null) {
                 storeFile = file(requireNotNull(keystorePath))
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
+            } else {
+                storeFile = file("album-release.jks")
+                storePassword = "albumstore"
+                keyAlias = "album"
+                keyPassword = "albumstore"
             }
         }
     }
@@ -38,8 +44,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Falls back to the debug key so the APK is still installable when no keystore is provided.
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     packaging {

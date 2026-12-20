@@ -4,10 +4,13 @@
     <string name="tab_all">الكل</string>
     <string name="tab_videos">الفيديوهات</string>
     <string name="tab_folders">المجلدات</string>
-    <string name="tab_search">بحث</string>
-    <string name="search_hint">ابحث في الصور والفيديوهات والمجلدات</string>
-    <string name="search_prompt">اكتب اسم ملف أو مجلد</string>
-    <string name="no_results">لا توجد نتائج</string>
+    <string name="tab_favorites">المفضلة</string>
+    <string name="title_all">كل الوسائط</string>
+    <string name="subtitle_all">%1$d صورة، %2$d فيديو</string>
+    <string name="subtitle_videos">%1$d فيديو</string>
+    <string name="subtitle_folders">%1$d مجلد</string>
+    <string name="no_favorites">لا توجد عناصر مفضلة بعد. اضغط على القلب في أي صورة أو فيديو لإضافته هنا.</string>
+    <string name="sort_button">الترتيب</string>
     <string name="permission_title">اسمح بالوصول للوسائط</string>
     <string name="permission_body">يحتاج Album للوصول إلى الصور والفيديوهات الموجودة على هاتفك لعرضها. كل شيء يبقى على جهازك.</string>
     <string name="grant_access">السماح بالوصول</string>
