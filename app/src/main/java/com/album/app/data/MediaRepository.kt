@@ -5,6 +5,8 @@ import android.content.ContentUris
 import android.content.Context
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.MediaStore.Files.FileColumns as F
+import android.provider.MediaStore.MediaColumns as M
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -13,8 +15,6 @@ class MediaRepository(private val ctx: Context) {
     /** Loads every image and video on the device. [trashed] = true returns only items in the system trash. */
     suspend fun load(trashed: Boolean): List<Media> = withContext(Dispatchers.IO) {
         val out = ArrayList<Media>()
-        val F = MediaStore.Files.FileColumns
-        val M = MediaStore.MediaColumns
         val projection = arrayOf(
             F._ID, F.MEDIA_TYPE, M.DISPLAY_NAME, M.DURATION, M.DATE_TAKEN, M.DATE_ADDED, M.SIZE,
             M.WIDTH, M.HEIGHT, M.BUCKET_ID, M.BUCKET_DISPLAY_NAME, M.DATA, M.MIME_TYPE, M.IS_FAVORITE,

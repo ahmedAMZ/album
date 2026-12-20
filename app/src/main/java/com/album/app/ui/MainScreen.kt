@@ -40,13 +40,13 @@ import com.album.app.util.findActivity
 import com.album.app.util.rememberIntentSenderLauncher
 import kotlinx.coroutines.launch
 
-private data class Tab(val label: Int, val on: ImageVector, val off: ImageVector)
+private data class NavTab(val label: Int, val on: ImageVector, val off: ImageVector)
 
 private val tabs = listOf(
-    Tab(R.string.tab_all, Icons.Filled.PhotoLibrary, Icons.Outlined.PhotoLibrary),
-    Tab(R.string.tab_videos, Icons.Filled.Videocam, Icons.Outlined.Videocam),
-    Tab(R.string.tab_folders, Icons.Filled.Folder, Icons.Outlined.Folder),
-    Tab(R.string.tab_search, Icons.Filled.Search, Icons.Outlined.Search),
+    NavTab(R.string.tab_all, Icons.Filled.PhotoLibrary, Icons.Outlined.PhotoLibrary),
+    NavTab(R.string.tab_videos, Icons.Filled.Videocam, Icons.Outlined.Videocam),
+    NavTab(R.string.tab_folders, Icons.Filled.Folder, Icons.Outlined.Folder),
+    NavTab(R.string.tab_search, Icons.Filled.Search, Icons.Outlined.Search),
 )
 
 @Composable

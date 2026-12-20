@@ -21,7 +21,7 @@ android {
         // Release signing is only configured when the CI/env provides a keystore.
         if (keystorePath != null) {
             create("release") {
-                storeFile = file(keystorePath)
+                storeFile = file(requireNotNull(keystorePath))
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")

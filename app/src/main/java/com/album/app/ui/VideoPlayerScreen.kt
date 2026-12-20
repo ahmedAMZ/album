@@ -41,7 +41,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.album.app.R
 import com.album.app.data.Media
@@ -183,10 +182,10 @@ fun VideoPlayerScreen(media: Media, onClose: () -> Unit) {
     ) {
         AndroidView(
             factory = { c ->
+                val exo = player
                 PlayerView(c).apply {
                     useController = false
-                    this.player = player
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    this.player = exo
                     keepScreenOn = true
                 }
             },
