@@ -84,15 +84,13 @@ jobs:
         continue-on-error: true
         run: ./gradlew lintDebug testDebugUnitTest --stacktrace
 
-      - name: Build app (debug APK, release APK, release AAB)
-        run: ./gradlew assembleDebug assembleRelease bundleRelease --stacktrace
+      - name: Build app (single release APK)
+        run: ./gradlew assembleRelease --stacktrace
 
       - name: Collect outputs
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/*.apk   "dist/Album-${VERSION_NAME}-debug.apk"
-          cp app/build/outputs/apk/release/*.apk "dist/Album-${VERSION_NAME}-release.apk"
-          cp app/build/outputs/bundle/release/*.aab "dist/Album-${VERSION_NAME}-release.aab"
+          cp app/build/outputs/apk/release/*.apk "dist/Album-${VERSION_NAME}.apk"
           ls -lh dist
 
       - name: Upload builds

@@ -49,6 +49,7 @@ private val tabs = listOf(
     NavTab(R.string.tab_search, Icons.Filled.Search, Icons.Outlined.Search),
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit) {
     val ctx = LocalContext.current
