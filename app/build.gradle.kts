@@ -14,6 +14,7 @@ android {
         applicationId = "com.album.app"
         minSdk = 30
         targetSdk = 35
+        resourceConfigurations += listOf("en", "ar")
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("VERSION_NAME") ?: "1.0"
     }
@@ -41,7 +42,6 @@ android {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
-    androidResources { localeFilters += listOf("en", "ar") }
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/*.version", "DebugProbesKt.bin")
     }
