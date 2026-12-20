@@ -1,0 +1,176 @@
+package com.album.app.ui
+
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.album.app.data.Media
+import com.album.app.util.ThumbKey
+import com.album.app.util.formatDuration
+import kotlinx.coroutines.launch
+
+const val MIN_COLS = 2
+const val MAX_COLS = 8
+
+@Composable
+fun Thumb(m: Media, px: Int, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop) {
+    val ctx = LocalContext.current
+    val req = remember(m.uri, px) { ImageRequest.Builder(ctx).data(ThumbKey(m.uri, px)).size(px).build() }
+    AsyncImage(model = req, contentDescription = null, modifier = modifier, contentScale = scale)
+}
+
+private fun Modifier.pinchToZoom(onZoom: (Float) -> Unit, onEnd: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.size >= 2) {
+                val z = event.calculateZoom()
+                if (z != 1f) onZoom(z)
+                event.changes.forEach { it.consume() }
+            }
+        } while (event.changes.any { it.pressed })
+        onEnd()
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun GalleryGrid(
+    entries: List<Entry>,
+    columns: Int,
+    onColumnsChange: (Int) -> Unit,
+    selected: Set<Long>,
+    origin: String,
+    onClick: (Media) -> Unit,
+    onLongClick: (Media) -> Unit,
+    padding: PaddingValues,
+    state: LazyGridState,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    var acc by remember { mutableFloatStateOf(1f) }
+    var visual by remember { mutableFloatStateOf(1f) }
+    val cols by rememberUpdatedState(columns)
+    val change by rememberUpdatedState(onColumnsChange)
+    val selecting = selected.isNotEmpty()
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(columns),
+        state = state,
+        contentPadding = padding,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .pinchToZoom(
+                onZoom = { z ->
+                    acc *= z
+                    visual = acc.coerceIn(0.9f, 1.1f)
+                    if (acc > 1.35f && cols > MIN_COLS) {          // pinch out -> bigger thumbnails
+                        change(cols - 1); acc = 1f; visual = 1f
+                    } else if (acc < 0.72f && cols < MAX_COLS) {   // pinch in -> more thumbnails
+                        change(cols + 1); acc = 1f; visual = 1f
+                    }
+                },
+                onEnd = {
+                    acc = 1f
+                    scope.launch { animate(visual, 1f) { v, _ -> visual = v } }
+                },
+            )
+            .graphicsLayer { scaleX = visual; scaleY = visual },
+    ) {
+        items(
+            items = entries,
+            key = { it.key },
+            span = { if (it is Entry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+            contentType = { it::class },
+        ) { e ->
+            when (e) {
+                is Entry.Header -> Text(
+                    e.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.animateItem().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+                )
+                is Entry.Item -> MediaCell(
+                    m = e.media, origin = origin,
+                    selected = e.media.id in selected, selecting = selecting,
+                    onClick = { onClick(e.media) }, onLongClick = { onLongClick(e.media) },
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MediaCell(
+    m: Media, origin: String, selected: Boolean, selecting: Boolean,
+    onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier,
+) {
+    val pad by animateDpAsState(if (selected) 12.dp else 0.dp, label = "selPad")
+    Box(
+        modifier
+            .aspectRatio(1f)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    ) {
+        Thumb(
+            m, 256,
+            Modifier
+                .sharedMedia("$origin-${m.id}")
+                .fillMaxSize()
+                .padding(pad)
+                .clip(RoundedCornerShape(if (selected) 14.dp else 0.dp)),
+        )
+        if (m.isVideo) {
+            Row(
+                Modifier.align(Alignment.BottomStart).padding(5.dp)
+                    .clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.PlayArrow, null, Modifier.size(14.dp), tint = Color.White)
+                Text(formatDuration(m.durationMs), style = MaterialTheme.typography.labelSmall, color = Color.White)
+            }
+        }
+        if (m.isFavorite) {
+            Icon(Icons.Filled.Favorite, null, Modifier.align(Alignment.BottomEnd).padding(6.dp).size(14.dp), tint = Color.White)
+        }
+        if (selecting) {
+            Icon(
+                if (selected) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked, null,
+                Modifier.align(Alignment.TopStart).padding(6.dp).size(22.dp),
+                tint = if (selected) MaterialTheme.colorScheme.primary else Color.White,
+            )
+        }
+    }
+}
