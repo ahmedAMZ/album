@@ -75,7 +75,7 @@ private fun presetLabel(p: FilterPreset) = when (p) {
 /** Full-screen photo editor: filters, adjustments, drawing, text, crop/rotate/flip. Saves an edited COPY. */
 @Composable
 fun EditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
-    MaterialTheme(colorScheme = darkColorScheme()) {
+    MaterialTheme(colorScheme = darkColorScheme(), typography = MaterialTheme.typography) {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF101010), contentColor = Color.White) {
             EditorContent(media, onClose, onSaved)
         }

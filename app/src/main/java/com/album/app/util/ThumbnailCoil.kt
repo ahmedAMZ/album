@@ -27,9 +27,23 @@ class ThumbKeyer : Keyer<ThumbKey> {
 class ThumbFetcher(private val ctx: Context, private val data: ThumbKey) : Fetcher {
     override suspend fun fetch(): FetchResult {
         val bmp = withContext(Dispatchers.IO) {
-            ctx.contentResolver.loadThumbnail(data.uri, Size(data.px, data.px), null)
+            // The system thumbnail ignores EXIF mirror flags (front-camera "mirror" photos), so decode those ourselves.
+            val own = if (isFlippedImage()) ExifUtil.decodeOriented(ctx, data.uri, data.px) else null
+            own ?: ctx.contentResolver.loadThumbnail(data.uri, Size(data.px, data.px), null)
         }
         return DrawableResult(BitmapDrawable(ctx.resources, bmp), isSampled = true, dataSource = DataSource.DISK)
+    }
+
+    private fun isFlippedImage(): Boolean {
+        flipCache[data.uri]?.let { return it }
+        val isImage = ctx.contentResolver.getType(data.uri)?.startsWith("image/") == true
+        val flipped = isImage && ExifUtil.isFlipped(ExifUtil.orientation(ctx, data.uri))
+        flipCache[data.uri] = flipped
+        return flipped
+    }
+
+    companion object {
+        private val flipCache = java.util.concurrent.ConcurrentHashMap<Uri, Boolean>()
     }
 
     class Factory(private val ctx: Context) : Fetcher.Factory<ThumbKey> {

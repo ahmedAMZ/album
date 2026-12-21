@@ -1,9 +1,18 @@
 package com.album.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Environment
 import android.text.format.Formatter
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.*
@@ -38,11 +47,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.album.app.R
+import com.album.app.data.FileOps
 import com.album.app.data.Media
 import com.album.app.data.MediaActions
 import com.album.app.util.formatDuration
 import com.album.app.util.rememberIntentSenderLauncher
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
@@ -66,6 +78,21 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onP
     var info by remember { mutableStateOf(false) }
     val cur = items[pager.currentPage.coerceIn(0, items.lastIndex)]
     val launchSender = rememberIntentSenderLauncher { vm.refresh() }
+    val scope = rememberCoroutineScope()
+    val prefs = remember { ctx.getSharedPreferences("app", Context.MODE_PRIVATE) }
+    var rotateOn by remember { mutableStateOf(prefs.getBoolean("rotate_gestures", false)) }
+    var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var transfer by remember { mutableStateOf<Boolean?>(null) }
+    val albumDirs = remember(items) {
+        (items.mapNotNull { File(it.path).parentFile } +
+            listOf(Environment.DIRECTORY_DCIM, Environment.DIRECTORY_PICTURES).map { Environment.getExternalStoragePublicDirectory(it) })
+            .distinctBy { it.path }
+    }
+    fun startTransfer(move: Boolean) {
+        if (FileOps.hasAccess()) transfer = move
+        else { Toast.makeText(ctx, ctx.getString(R.string.access_body), Toast.LENGTH_LONG).show(); FileOps.openAccessSettings(ctx) }
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(
@@ -76,7 +103,7 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onP
             ViewerPage(
                 m = m, sharedKey = "${req.origin}-${m.id}",
                 onTap = { chrome = !chrome }, onPlay = { onPlay(m) },
-                onSwipeUp = { info = true }, onDismiss = onClose,
+                onSwipeUp = { info = true }, onDismiss = onClose, rotateEnabled = rotateOn,
             )
         }
 
@@ -88,7 +115,54 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onP
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Color.White) }
-                Text(cur.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    cur.name, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (!req.trash) Box {
+                    IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more), tint = Color.White) }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem({ Text(stringResource(R.string.rename)) }, { menu = false; renaming = true })
+                        DropdownMenuItem({ Text(stringResource(R.string.copy_clipboard)) }, {
+                            menu = false
+                            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newUri(ctx.contentResolver, cur.name, cur.uri))
+                            Toast.makeText(ctx, R.string.copied_clip, Toast.LENGTH_SHORT).show()
+                        })
+                        DropdownMenuItem({ Text(stringResource(R.string.copy_to)) }, { menu = false; startTransfer(false) })
+                        DropdownMenuItem({ Text(stringResource(R.string.move_to)) }, { menu = false; startTransfer(true) })
+                        DropdownMenuItem({ Text(stringResource(R.string.open_with)) }, {
+                            menu = false
+                            val i = Intent(Intent.ACTION_VIEW).setDataAndType(cur.uri, cur.mime.ifEmpty { if (cur.isVideo) "video/*" else "image/*" })
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            try { ctx.startActivity(Intent.createChooser(i, null)) } catch (_: Exception) {}
+                        })
+                        if (!cur.isVideo) {
+                            DropdownMenuItem({ Text(stringResource(R.string.set_as)) }, {
+                                menu = false
+                                val i = Intent(Intent.ACTION_ATTACH_DATA).setDataAndType(cur.uri, "image/*")
+                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                try { ctx.startActivity(Intent.createChooser(i, null)) } catch (_: Exception) {}
+                            })
+                        }
+                        DropdownMenuItem({ Text(stringResource(R.string.show_on_map)) }, {
+                            menu = false
+                            val ll = FloatArray(2)
+                            val has = try { android.media.ExifInterface(cur.path).getLatLong(ll) } catch (_: Exception) { false }
+                            if (has) {
+                                val g = Uri.parse("geo:${ll[0]},${ll[1]}?q=${ll[0]},${ll[1]}")
+                                try { ctx.startActivity(Intent(Intent.ACTION_VIEW, g)) } catch (_: Exception) {}
+                            } else Toast.makeText(ctx, R.string.no_location, Toast.LENGTH_SHORT).show()
+                        })
+                        if (!cur.isVideo) {
+                            DropdownMenuItem(
+                                { Text(stringResource(R.string.rotate_gestures)) },
+                                { rotateOn = !rotateOn; prefs.edit().putBoolean("rotate_gestures", rotateOn).apply() },
+                                trailingIcon = { Switch(rotateOn, null) },
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -119,6 +193,47 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onP
     }
 
     if (info) InfoSheet(cur) { info = false }
+
+    if (renaming) {
+        var text by remember(cur.id) { mutableStateOf(cur.name) }
+        val item = cur
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text(stringResource(R.string.rename)) },
+            text = { OutlinedTextField(text, { text = it }, singleLine = true) },
+            confirmButton = {
+                TextButton({
+                    renaming = false
+                    if (text != item.name) {
+                        if (!FileOps.hasAccess()) { FileOps.openAccessSettings(ctx); return@TextButton }
+                        scope.launch {
+                            if (FileOps.rename(ctx, item, text)) vm.refresh()
+                            else Toast.makeText(ctx, R.string.rename_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) { Text(stringResource(R.string.rename)) }
+            },
+            dismissButton = { TextButton({ renaming = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    transfer?.let { mv ->
+        val item = cur
+        TransferDialog(
+            move = mv, count = 1, albumDirs = albumDirs,
+            onConfirm = { dest ->
+                transfer = null
+                scope.launch {
+                    val r = FileOps.transfer(ctx, listOf(item), dest, mv) { }
+                    val msg = ctx.getString(if (mv) R.string.moved_done else R.string.copied_done, r.ok) +
+                        if (r.failed > 0) " · " + ctx.getString(R.string.transfer_failed_some, r.failed) else ""
+                    Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+                    vm.refresh()
+                }
+            },
+            onDismiss = { transfer = null },
+        )
+    }
 }
 
 @Composable
@@ -129,13 +244,37 @@ private fun BarButton(icon: ImageVector, label: Int, onClick: () -> Unit) {
 @Composable
 private fun ViewerPage(
     m: Media, sharedKey: String, onTap: () -> Unit, onPlay: () -> Unit, onSwipeUp: () -> Unit, onDismiss: () -> Unit,
+    rotateEnabled: Boolean,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+    var rotation by remember { mutableFloatStateOf(0f) }
     var size by remember { mutableStateOf(IntSize.Zero) }
     var dragY by remember { mutableFloatStateOf(0f) }
+    var zoomJob by remember { mutableStateOf<Job?>(null) }
+
+    fun clampOffset(o: Offset, s: Float): Offset {
+        val mx = size.width * (s - 1f).coerceAtLeast(0f) / 2f
+        val my = size.height * (s - 1f).coerceAtLeast(0f) / 2f
+        return Offset(o.x.coerceIn(-mx, mx), o.y.coerceIn(-my, my))
+    }
+
+    /** Smoothly animates scale, offset and rotation to the given target. */
+    fun animateTo(targetScale: Float, targetOffset: Offset, targetRotation: Float = rotation, ms: Int = 280) {
+        zoomJob?.cancel()
+        val s0 = scale
+        val o0 = offset
+        val r0 = rotation
+        zoomJob = scope.launch {
+            animate(0f, 1f, animationSpec = tween(ms, easing = FastOutSlowInEasing)) { t, _ ->
+                scale = s0 + (targetScale - s0) * t
+                offset = Offset(o0.x + (targetOffset.x - o0.x) * t, o0.y + (targetOffset.y - o0.y) * t)
+                rotation = r0 + (targetRotation - r0) * t
+            }
+        }
+    }
 
     Box(
         Modifier.fillMaxSize()
@@ -143,32 +282,57 @@ private fun ViewerPage(
             .pointerInput(m.id) {
                 detectTapGestures(
                     onTap = { onTap() },
-                    onDoubleTap = {
+                    onDoubleTap = { tap ->
                         if (!m.isVideo) {
-                            if (scale > 1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f
+                            if (scale > 1.05f) {
+                                animateTo(1f, Offset.Zero)
+                            } else {
+                                val ns = 2.5f
+                                val c = Offset(size.width / 2f, size.height / 2f)
+                                val q = (tap - c - offset) / scale          // tapped point relative to the image centre
+                                animateTo(ns, clampOffset((tap - c) - q * ns, ns))
+                            }
                         }
                     },
                 )
             }
-            .pointerInput(m.id) {
+            .pointerInput(m.id, rotateEnabled) {
                 if (m.isVideo) return@pointerInput
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
+                    zoomJob?.cancel()
+                    var touched = false
                     do {
                         val ev = awaitPointerEvent()
                         if (ev.changes.size > 1 || scale > 1f) {
+                            touched = true
                             val z = ev.calculateZoom()
                             val p = ev.calculatePan()
-                            scale = (scale * z).coerceIn(1f, 5f)
-                            val maxX = size.width * (scale - 1) / 2
-                            val maxY = size.height * (scale - 1) / 2
-                            offset = if (scale <= 1f) Offset.Zero else Offset(
-                                (offset.x + p.x).coerceIn(-maxX, maxX),
-                                (offset.y + p.y).coerceIn(-maxY, maxY),
-                            )
+                            val newScale = (scale * z).coerceIn(0.7f, 6f)   // slight overscroll, settles back on release
+                            if (ev.changes.size > 1) {
+                                val c = Offset(size.width / 2f, size.height / 2f)
+                                val centroid = ev.calculateCentroid(useCurrent = false)
+                                val base = (centroid - c) - ((centroid - c - offset) / scale) * newScale
+                                offset = base + p
+                                if (rotateEnabled) rotation += ev.calculateRotation()
+                            } else {
+                                offset = offset + p
+                            }
+                            scale = newScale
+                            if (scale <= 1f) offset = Offset.Zero else offset = clampOffset(offset, scale)
                             ev.changes.forEach { if (it.positionChanged()) it.consume() }
                         }
                     } while (ev.changes.any { it.pressed })
+                    if (touched) {
+                        val ts = scale.coerceIn(1f, 5f)
+                        val snapped = Math.round(rotation / 90f) * 90f
+                        val needRot = rotateEnabled && rotation != snapped
+                        if (ts != scale || needRot) {
+                            animateTo(ts, clampOffset(offset, ts), if (rotateEnabled) snapped else rotation, 220)
+                        } else {
+                            offset = clampOffset(offset, scale)
+                        }
+                    }
                 }
             }
             .pointerInput(scale > 1f) {
@@ -218,6 +382,7 @@ private fun ViewerPage(
                     .graphicsLayer {
                         scaleX = scale; scaleY = scale
                         translationX = offset.x; translationY = offset.y
+                        rotationZ = rotation
                     },
             )
         }

@@ -4,12 +4,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.DashPathEffect
-import android.graphics.ImageDecoder
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import com.album.app.util.ExifUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -216,15 +216,6 @@ fun Annotated.cropped(r: FloatArray): Annotated {
 }
 
 suspend fun loadEditBitmap(ctx: Context, uri: Uri, maxSide: Int = 3072): Bitmap = withContext(Dispatchers.IO) {
-    val src = ImageDecoder.createSource(ctx.contentResolver, uri)
-    ImageDecoder.decodeBitmap(src) { dec, info, _ ->
-        dec.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        val w = info.size.width
-        val h = info.size.height
-        val s = maxOf(w, h)
-        if (s > maxSide) {
-            val f = maxSide.toFloat() / s
-            dec.setTargetSize(maxOf(1, (w * f).roundToInt()), maxOf(1, (h * f).roundToInt()))
-        }
-    }
+    // BitmapFactory ignores EXIF, so rotation AND mirroring are applied explicitly (front-camera mirrored photos).
+    ExifUtil.decodeOriented(ctx, uri, maxSide) ?: throw IllegalStateException("decode failed")
 }

@@ -1,5 +1,6 @@
 package com.album.app.ui
 
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -37,6 +38,7 @@ import com.album.app.R
 import com.album.app.data.*
 import com.album.app.util.rememberIntentSenderLauncher
 import kotlinx.coroutines.launch
+import java.io.File
 
 private data class NavTab(val label: Int, val on: ImageVector, val off: ImageVector)
 
@@ -78,15 +80,18 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     val launchSender = rememberIntentSenderLauncher { vm.clearSelection(); vm.refresh() }
 
     val selItems = remember(selected, byId) { selected.mapNotNull { byId[it] } }
-    var moveDialog by remember { mutableStateOf(false) }
-    var pendingMove by remember { mutableStateOf<Pair<List<Media>, String>?>(null) }
-    val launchMove = rememberIntentSenderLauncher {
-        val pm = pendingMove
-        pendingMove = null
-        if (pm != null) scope.launch {
-            val n = MediaActions.performMove(ctx, pm.first, pm.second)
-            Toast.makeText(ctx, ctx.getString(R.string.moved_count, n, pm.first.size), Toast.LENGTH_SHORT).show()
-            vm.clearSelection(); vm.refresh()
+
+    // ---- Move / copy to any folder (needs "All files access") ----
+    var transferMove by remember { mutableStateOf<Boolean?>(null) }        // true = move, false = copy
+    var accessDialog by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf<Triple<Boolean, Int, Int>?>(null) }   // (move, done, total)
+    val albumDirs = remember(folders) { folders.mapNotNull { File(it.cover.path).parentFile }.distinctBy { it.path } }
+    fun startTransfer(move: Boolean) { if (FileOps.hasAccess()) transferMove = move else accessDialog = true }
+    LaunchedEffect(Unit) {
+        val prefs = ctx.getSharedPreferences("app", Context.MODE_PRIVATE)
+        if (!FileOps.hasAccess() && !prefs.getBoolean("asked_all_files", false)) {
+            prefs.edit().putBoolean("asked_all_files", true).apply()
+            accessDialog = true
         }
     }
 
@@ -211,7 +216,8 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                     IconButton({ launchSender(MediaActions.deleteForever(ctx, selItems)) }) { Icon(Icons.Outlined.DeleteForever, stringResource(R.string.delete_forever)) }
                 } else {
                     IconButton({ MediaActions.share(ctx, selItems) }) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
-                    IconButton({ moveDialog = true }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
+                    IconButton({ startTransfer(false) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_to)) }
+                    IconButton({ startTransfer(true) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
                     IconButton({ launchSender(MediaActions.trash(ctx, selItems, true)) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
                 }
             }
@@ -231,15 +237,42 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
         }
     }
 
-    if (moveDialog && selItems.isNotEmpty()) {
-        MoveDialog(
-            folders = folders, items = selItems,
-            onPick = { rel ->
-                moveDialog = false
-                pendingMove = selItems to rel
-                launchMove(MediaActions.writeRequest(ctx, selItems))
+    transferMove?.let { mv ->
+        TransferDialog(
+            move = mv, count = selItems.size, albumDirs = albumDirs,
+            onConfirm = { dest ->
+                transferMove = null
+                val items = selItems
+                progress = Triple(mv, 0, items.size)
+                scope.launch {
+                    val r = FileOps.transfer(ctx, items, dest, mv) { d -> progress = Triple(mv, d, items.size) }
+                    progress = null
+                    val msg = ctx.getString(if (mv) R.string.moved_done else R.string.copied_done, r.ok) +
+                        if (r.failed > 0) " · " + ctx.getString(R.string.transfer_failed_some, r.failed) else ""
+                    Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                    vm.clearSelection(); vm.refresh()
+                }
             },
-            onDismiss = { moveDialog = false },
+            onDismiss = { transferMove = null },
+        )
+    }
+
+    progress?.let { (mv, done, total) ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(if (mv) R.string.transfer_progress_move else R.string.transfer_progress_copy, done, total)) },
+            text = { LinearProgressIndicator(progress = { if (total == 0) 0f else done.toFloat() / total }, modifier = Modifier.fillMaxWidth()) },
+            confirmButton = {},
+        )
+    }
+
+    if (accessDialog) {
+        AlertDialog(
+            onDismissRequest = { accessDialog = false },
+            title = { Text(stringResource(R.string.access_title)) },
+            text = { Text(stringResource(R.string.access_body)) },
+            confirmButton = { TextButton({ accessDialog = false; FileOps.openAccessSettings(ctx) }) { Text(stringResource(R.string.allow)) } },
+            dismissButton = { TextButton({ accessDialog = false }) { Text(stringResource(R.string.later)) } },
         )
     }
 

@@ -43,6 +43,13 @@ jobs:
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;34.0.0"
 
+      # Google Sans (Pixel system font, OFL) is downloaded here; failure is harmless (system font fallback).
+      - name: Fetch Google Sans font
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash scripts/fetch_font.sh
+
       - name: Set up Gradle (dependency + build cache)
         uses: gradle/actions/setup-gradle@v4
         with:
