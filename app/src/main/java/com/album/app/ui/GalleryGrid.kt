@@ -1,6 +1,16 @@
 package com.album.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.Job
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animate
@@ -53,6 +63,8 @@ import com.album.app.util.ThumbKey
 import com.album.app.util.formatDuration
 import kotlinx.coroutines.launch
 
+private class PinchJobs { var settle: Job? = null; var fade: Job? = null }
+
 const val MIN_COLS = 2
 const val MAX_COLS = 8
 
@@ -84,18 +96,23 @@ fun Thumb(m: Media, px: Int, modifier: Modifier = Modifier, scale: ContentScale 
     AsyncImage(model = req, contentDescription = null, modifier = modifier, contentScale = scale)
 }
 
-private fun Modifier.pinchToZoom(onZoom: (Float) -> Unit, onEnd: () -> Unit): Modifier = pointerInput(Unit) {
+private fun Modifier.pinchToZoom(onStart: (Offset) -> Unit, onZoom: (Float) -> Unit, onEnd: () -> Unit): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var pinching = false
         do {
             val event = awaitPointerEvent(PointerEventPass.Initial)
-            if (event.changes.size >= 2) {
+            if (event.changes.count { it.pressed } >= 2) {
+                if (!pinching) {
+                    pinching = true
+                    onStart(event.calculateCentroid(useCurrent = true))
+                }
                 val z = event.calculateZoom()
                 if (z != 1f) onZoom(z)
                 event.changes.forEach { it.consume() }
             }
         } while (event.changes.any { it.pressed })
-        onEnd()
+        if (pinching) onEnd()
     }
 }
 
@@ -200,19 +217,117 @@ fun GalleryGrid(
     emptyText: String? = null,
 ) {
     val scope = rememberCoroutineScope()
-    var acc by remember { mutableFloatStateOf(1f) }
-    var visual by remember { mutableFloatStateOf(1f) }
-    val cols by rememberUpdatedState(columns)
-    val change by rememberUpdatedState(onColumnsChange)
+    val density = LocalDensity.current
     val selecting = selected.isNotEmpty()
     val haptic = LocalHapticFeedback.current
     val currentSelected by rememberUpdatedState(selected)
     val mediaItems = remember(entries) { entries.mapNotNull { (it as? Entry.Item)?.media } }
-
     val lazyBase = (if (title != null) 1 else 0) + (if (entries.isEmpty() && emptyText != null) 1 else 0)
-    Box(Modifier.fillMaxSize()) {
+
+    // ---- where the thumbnails are on screen: lets the viewer fly a picture out of / back into its cell ----
+    val registry = LocalCellRegistry.current
+    val originPos = remember { mutableStateOf(Offset.Zero) }
+    val entriesNow by rememberUpdatedState(entries)
+    val baseNow by rememberUpdatedState(lazyBase)
+    DisposableEffect(registry, origin, state) {
+        val lookup: (Long) -> Rect? = { id ->
+            val key = "m-$id"
+            state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.let { i ->
+                val o = originPos.value
+                Rect(o.x + i.offset.x, o.y + i.offset.y, o.x + i.offset.x + i.size.width, o.y + i.offset.y + i.size.height)
+            }
+        }
+        val scroller: suspend (Long) -> Unit = { id ->
+            val idx = entriesNow.indexOfFirst { it is Entry.Item && it.media.id == id }
+            if (idx >= 0) state.scrollToItem(baseNow + idx, -(state.layoutInfo.viewportSize.height / 3))
+        }
+        registry?.lookups?.put(origin, lookup)
+        registry?.scrollers?.put(origin, scroller)
+        onDispose {
+            registry?.let { r ->
+                if (r.lookups[origin] === lookup) r.lookups.remove(origin)
+                if (r.scrollers[origin] === scroller) r.scrollers.remove(origin)
+            }
+        }
+    }
+
+    // ---- pinch to change the number of columns -------------------------------------------------------------
+    // The grid follows the fingers continuously (scaled around the pinch centre). When the pinch has gone far enough the
+    // column count switches and the scale is compensated, so nothing jumps; on release it springs to its final size.
+    // The thumbnail under the fingers is kept under the fingers, and a short fade hides the re-flow.
+    val change by rememberUpdatedState(onColumnsChange)
+    var localCols by remember { mutableIntStateOf(columns) }
+    var pinching by remember { mutableStateOf(false) }
+    var lastLocalChange by remember { mutableLongStateOf(0L) }
+    var visual by remember { mutableFloatStateOf(1f) }
+    var fade by remember { mutableFloatStateOf(1f) }
+    var pivot by remember { mutableStateOf(Offset.Zero) }
+    var acc by remember { mutableFloatStateOf(1f) }
+    val jobs = remember { PinchJobs() }
+
+    LaunchedEffect(columns) {
+        if (!pinching && columns != localCols && System.nanoTime() - lastLocalChange > 1_500_000_000L) localCols = columns
+    }
+
+    fun findAnchor(): Pair<Int, Float>? {
+        val p = pivot
+        var best: androidx.compose.foundation.lazy.grid.LazyGridItemInfo? = null
+        var bestD = Float.MAX_VALUE
+        for (i in state.layoutInfo.visibleItemsInfo) {
+            val k = i.key
+            if (k !is String || !k.startsWith("m-")) continue
+            val dx = maxOf(i.offset.x - p.x, 0f, p.x - (i.offset.x + i.size.width))
+            val dy = maxOf(i.offset.y - p.y, 0f, p.y - (i.offset.y + i.size.height))
+            val d = dx * dx + dy * dy
+            if (d < bestD) { bestD = d; best = i }
+        }
+        val b = best ?: return null
+        return b.index to ((p.y - b.offset.y) / b.size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+    }
+
+    fun commit(newCols: Int) {
+        val anchor = findAnchor()
+        localCols = newCols
+        lastLocalChange = System.nanoTime()
+        change(newCols)
+        fade = 0.72f
+        jobs.fade?.cancel()
+        jobs.fade = scope.launch { animate(0.72f, 1f, animationSpec = tween(280)) { v, _ -> fade = v } }
+        if (anchor != null) {
+            val (idx, fracY) = anchor
+            scope.launch {
+                withFrameNanos { }          // the grid has been recomposed with the new column count
+                val w = state.layoutInfo.viewportSize.width.toFloat()
+                val gap = with(density) { 2.dp.toPx() }
+                val cell = (w - gap * (newCols - 1)) / newCols
+                val top = pivot.y - fracY * cell
+                val padTop = with(density) { padding.calculateTopPadding().toPx() }
+                state.scrollToItem(idx, (padTop - top).roundToInt())
+            }
+        }
+    }
+
+    fun shown(a: Float): Float = when {
+        a > 1f && localCols <= MIN_COLS -> (1f + (a - 1f) * 0.25f).coerceAtMost(1.08f)    // rubber band at the limits
+        a < 1f && localCols >= MAX_COLS -> (1f - (1f - a) * 0.25f).coerceAtLeast(0.94f)
+        else -> a
+    }
+
+    fun tryCommit(factor: Float) {
+        val c = localCols
+        if (acc > 1f && c > MIN_COLS) {                       // pinch out -> bigger thumbnails
+            val r = c.toFloat() / (c - 1)
+            if (acc >= 1f + (r - 1f) * factor) { acc /= r; commit(c - 1) }
+        } else if (acc < 1f && c < MAX_COLS) {                // pinch in -> more thumbnails
+            val r = (c + 1).toFloat() / c
+            if (acc <= 1f / (1f + (r - 1f) * factor)) { acc *= r; commit(c + 1) }
+        }
+        visual = shown(acc)
+    }
+
+    Box(Modifier.fillMaxSize().onGloballyPositioned { originPos.value = it.positionInRoot() }) {
     LazyVerticalGrid(
-        columns = GridCells.Fixed(columns),
+        columns = GridCells.Fixed(localCols),
         state = state,
         contentPadding = padding,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -220,18 +335,28 @@ fun GalleryGrid(
         modifier = modifier
             .fillMaxSize()
             .pinchToZoom(
-                onZoom = { z ->
-                    acc *= z
-                    visual = acc.coerceIn(0.9f, 1.1f)
-                    if (acc > 1.35f && cols > MIN_COLS) {          // pinch out -> bigger thumbnails
-                        change(cols - 1); acc = 1f; visual = 1f
-                    } else if (acc < 0.72f && cols < MAX_COLS) {   // pinch in -> more thumbnails
-                        change(cols + 1); acc = 1f; visual = 1f
+                onStart = { c ->
+                    val settling = jobs.settle?.isActive == true
+                    jobs.settle?.cancel()
+                    pinching = true
+                    if (settling && kotlin.math.abs(visual - 1f) > 0.01f) {
+                        acc = visual                         // grab the grid where the spring left it
+                    } else {
+                        acc = 1f; visual = 1f; pivot = c
                     }
                 },
+                onZoom = { z ->
+                    acc = (acc * z).coerceIn(0.35f, 3f)
+                    tryCommit(0.5f)
+                },
                 onEnd = {
-                    acc = 1f
-                    scope.launch { animate(visual, 1f) { v, _ -> visual = v } }
+                    pinching = false
+                    tryCommit(0.3f)                          // already well on its way: finish the step
+                    jobs.settle?.cancel()
+                    jobs.settle = scope.launch {
+                        animate(visual, 1f, animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)) { v, _ -> visual = v }
+                        acc = 1f
+                    }
                 },
             )
             .dragSelect(
@@ -239,7 +364,10 @@ fun GalleryGrid(
                 items = { mediaItems }, selected = { currentSelected }, onSetSelection = onSetSelection,
                 onHaptic = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
             )
-            .graphicsLayer { scaleX = visual; scaleY = visual },
+            .graphicsLayer {
+                scaleX = visual; scaleY = visual; alpha = fade
+                if (size.width > 0f && size.height > 0f) transformOrigin = TransformOrigin(pivot.x / size.width, pivot.y / size.height)
+            },
     ) {
         if (title != null) {
             item(key = "__title", span = { GridItemSpan(maxLineSpan) }, contentType = "title") { LargeTitle(title, subtitle) }
@@ -381,8 +509,11 @@ private fun MediaCell(
     onClick: () -> Unit, modifier: Modifier,
 ) {
     val pad by animateDpAsState(if (selected) 12.dp else 0.dp, label = "selPad")
+    val registry = LocalCellRegistry.current
+    val hideKey = remember(origin, m.id) { "$origin-${m.id}" }
     Box(
         modifier
+            .graphicsLayer { alpha = if (registry?.hiddenKey == hideKey) 0f else 1f }
             .aspectRatio(1f)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(onClick = onClick),
@@ -390,7 +521,6 @@ private fun MediaCell(
         Thumb(
             m, 256,
             Modifier
-                .sharedMedia("$origin-${m.id}")
                 .fillMaxSize()
                 .padding(pad)
                 .clip(RoundedCornerShape(if (selected) 14.dp else 0.dp)),

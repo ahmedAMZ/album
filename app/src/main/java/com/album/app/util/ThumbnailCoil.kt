@@ -34,24 +34,16 @@ class ThumbFetcher(private val ctx: Context, private val data: ThumbKey) : Fetch
         return DrawableResult(BitmapDrawable(ctx.resources, bmp), isSampled = true, dataSource = DataSource.DISK)
     }
 
-    private fun isFlippedImage(): Boolean = isFlippedImage(ctx, data.uri)
+    private fun isFlippedImage(): Boolean {
+        flipCache[data.uri]?.let { return it }
+        val isImage = ctx.contentResolver.getType(data.uri)?.startsWith("image/") == true
+        val flipped = isImage && ExifUtil.isFlipped(ExifUtil.orientation(ctx, data.uri))
+        flipCache[data.uri] = flipped
+        return flipped
+    }
 
     companion object {
         private val flipCache = java.util.concurrent.ConcurrentHashMap<Uri, Boolean>()
-
-        /** Already-known answer (filled by the grid thumbnails), or null. Cheap, safe on the main thread. */
-        fun cachedFlip(uri: Uri): Boolean? = flipCache[uri]
-
-        fun forget(uri: Uri) { flipCache.remove(uri) }
-
-        /** True when the photo carries an EXIF mirror flag (front camera with "Mirror front camera"). */
-        fun isFlippedImage(ctx: Context, uri: Uri): Boolean {
-            flipCache[uri]?.let { return it }
-            val isImage = ctx.contentResolver.getType(uri)?.startsWith("image/") == true
-            val flipped = isImage && ExifUtil.isFlipped(ExifUtil.orientation(ctx, uri))
-            flipCache[uri] = flipped
-            return flipped
-        }
     }
 
     class Factory(private val ctx: Context) : Fetcher.Factory<ThumbKey> {

@@ -81,7 +81,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     val inTrash = folder?.trash == true
 
     val topInset = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
-    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
 
     val launchSender = rememberIntentSenderLauncher { vm.clearSelection(); vm.refresh() }
 
@@ -206,8 +206,30 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                 scrolled = scrolled, topInset = topInset,
                 onBack = if (page == 2 && folder != null) ({ st.openFolder = null }) else null,
                 onSort = if (showSort) ({ st.showDisplay = true }) else null,
-                onEmpty = if (inTrash && trash.isNotEmpty()) ({ emptyDialog = true }) else null,
             )
+        }
+
+        // ---- Empty bin: stays on screen the whole time the trash is open (it does not hide with the top bar) ----
+        AnimatedVisibility(
+            visible = inTrash && page == 2 && trash.isNotEmpty() && !selecting,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = topInset + 6.dp, end = 12.dp),
+            enter = fadeIn() + scaleIn(initialScale = 0.85f), exit = fadeOut() + scaleOut(targetScale = 0.85f),
+        ) {
+            Surface(
+                onClick = { emptyDialog = true }, shape = CircleShape,
+                color = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                shadowElevation = 4.dp,
+                modifier = Modifier.height(44.dp),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Outlined.DeleteForever, null, Modifier.size(20.dp))
+                    Text(stringResource(R.string.empty_trash), style = MaterialTheme.typography.labelLarge)
+                }
+            }
         }
 
         // ---- Selection bar ----
@@ -344,7 +366,7 @@ private fun CircleBarButton(icon: ImageVector, description: String, onClick: () 
 }
 
 @Composable
-private fun TopBar(scrolled: Boolean, topInset: Dp, onBack: (() -> Unit)?, onSort: (() -> Unit)?, onEmpty: (() -> Unit)? = null) {
+private fun TopBar(scrolled: Boolean, topInset: Dp, onBack: (() -> Unit)?, onSort: (() -> Unit)?) {
     val bg = MaterialTheme.colorScheme.background
     val bgAlpha by animateFloatAsState(if (scrolled) 1f else 0f, label = "barBg")
     Box(
@@ -356,23 +378,6 @@ private fun TopBar(scrolled: Boolean, topInset: Dp, onBack: (() -> Unit)?, onSor
         if (onBack != null) {
             Box(Modifier.align(Alignment.CenterStart)) {
                 CircleBarButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), onBack)
-            }
-        }
-        if (onEmpty != null) {
-            Surface(
-                onClick = onEmpty, shape = CircleShape,
-                color = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                shadowElevation = 2.dp,
-                modifier = Modifier.align(Alignment.CenterEnd).height(44.dp),
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Outlined.DeleteForever, null, Modifier.size(20.dp))
-                    Text(stringResource(R.string.empty_trash), style = MaterialTheme.typography.labelLarge)
-                }
             }
         }
         if (onSort != null) {
@@ -411,10 +416,11 @@ private fun SelectionBar(title: String, topInset: Dp, onClose: () -> Unit, actio
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FloatingNavBar(current: Int, onSelect: (Int) -> Unit) {
     Surface(
-        modifier = Modifier.navigationBarsPadding().padding(bottom = 16.dp),
+        modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).padding(bottom = 16.dp),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 6.dp,

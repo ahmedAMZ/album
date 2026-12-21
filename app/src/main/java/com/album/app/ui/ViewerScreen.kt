@@ -51,11 +51,8 @@ import com.album.app.R
 import com.album.app.data.FileOps
 import com.album.app.data.Media
 import com.album.app.data.MediaActions
-import com.album.app.util.ThumbFetcher
 import com.album.app.util.ThumbKey
 import com.album.app.util.formatDuration
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import com.album.app.util.rememberIntentSenderLauncher
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -72,7 +69,10 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onEdit: (Media) -> Unit) {
+fun ViewerScreen(
+    vm: MainViewModel, req: ViewerRequest, ready: Boolean, onClose: () -> Unit, onDragClose: (Float) -> Unit,
+    onCurrent: (Long) -> Unit, onEdit: (Media) -> Unit,
+) {
     val ctx = LocalContext.current
     val byId by vm.byId.collectAsStateWithLifecycle()
     val items = remember(byId, req) { req.ids.mapNotNull { byId[it] } }
@@ -94,12 +94,13 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onE
     val view = LocalView.current
     val activity = remember { ctx.findActivity() }
     // Immersive: with the buttons hidden the status bar / navigation bar are hidden too; one tap brings everything back.
-    DisposableEffect(chrome) {
+    DisposableEffect(chrome, ready) {
         val c = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
         c?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (chrome) c?.show(WindowInsetsCompat.Type.systemBars()) else c?.hide(WindowInsetsCompat.Type.systemBars())
+        if (chrome || !ready) c?.show(WindowInsetsCompat.Type.systemBars()) else c?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose { }
     }
+    LaunchedEffect(cur.id) { onCurrent(cur.id) }
     DisposableEffect(Unit) {
         val c = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
         onDispose { c?.show(WindowInsetsCompat.Type.systemBars()) }
@@ -123,9 +124,9 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onE
         ) { i ->
             val m = items[i]
             ViewerPage(
-                m = m, sharedKey = "${req.origin}-${m.id}",
+                m = m, settled = ready,
                 onTap = { chrome = !chrome }, active = pager.settledPage == i, chrome = chrome, onControls = { v -> chrome = v },
-                onSwipeUp = { info = true }, onDismiss = onClose, rotateEnabled = true,   // two-finger rotation is always on and auto-saved
+                onSwipeUp = { info = true }, onDismiss = onDragClose, rotateEnabled = true,   // two-finger rotation is always on and auto-saved
                 onRotated = { deg ->
                     if (!FileOps.hasAccess()) {
                         Toast.makeText(ctx, ctx.getString(R.string.access_body), Toast.LENGTH_LONG).show()
@@ -134,7 +135,6 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onE
                     } else {
                         val ok = FileOps.rotateImage(ctx, m, deg)
                         if (ok) {
-                            ThumbFetcher.forget(m.uri)
                             ctx.imageLoader.memoryCache?.clear()
                             ctx.imageLoader.diskCache?.clear()
                             vm.refresh()
@@ -274,7 +274,7 @@ private fun BarButton(icon: ImageVector, label: Int, onClick: () -> Unit) {
 
 @Composable
 private fun ViewerPage(
-    m: Media, sharedKey: String, onTap: () -> Unit, active: Boolean, chrome: Boolean, onControls: (Boolean) -> Unit, onSwipeUp: () -> Unit, onDismiss: () -> Unit,
+    m: Media, settled: Boolean, onTap: () -> Unit, active: Boolean, chrome: Boolean, onControls: (Boolean) -> Unit, onSwipeUp: () -> Unit, onDismiss: (Float) -> Unit,
     rotateEnabled: Boolean, onRotated: suspend (Int) -> Boolean,
 ) {
     val ctx = LocalContext.current
@@ -382,7 +382,7 @@ private fun ViewerPage(
                         val y = dragY
                         when {
                             y < -120f -> onSwipeUp()
-                            y > 220f -> { onDismiss(); return@detectVerticalDragGestures }
+                            y > 220f -> { onDismiss(dragY * 0.6f); return@detectVerticalDragGestures }
                         }
                         scope.launch { animate(dragY, 0f) { v, _ -> dragY = v } }
                     },
@@ -394,7 +394,7 @@ private fun ViewerPage(
         if (m.isVideo) {
             Thumb(
                 m, 1024,
-                Modifier.offset { IntOffset(0, (dragY * 0.6f).roundToInt()) }.sharedMedia(sharedKey).fillMaxSize(),
+                Modifier.offset { IntOffset(0, (dragY * 0.6f).roundToInt()) }.fillMaxSize(),
                 ContentScale.Fit,
             )
             // The player is part of this very page (one window): it starts once the open animation has settled.
@@ -402,22 +402,21 @@ private fun ViewerPage(
             LaunchedEffect(active) {
                 if (active) { delay(VIEWER_ANIM_MS + 60L); ready = true } else ready = false
             }
-            if (ready) VideoPlayerScreen(m, chrome, onControls, onDismiss)
+            if (ready) VideoPlayerScreen(m, chrome, onControls) { onDismiss(0f) }
         } else {
-            // Mirrored front-camera photos (EXIF flip flag) are decoded by our own, flip-aware decoder - the same one the
-            // thumbnails use - because the generic decoder showed them un-mirrored.
-            val flipped by produceState(ThumbFetcher.cachedFlip(m.uri), m.uri, ver) {
-                value = withContext(Dispatchers.IO) { ThumbFetcher.isFlippedImage(ctx, m.uri) }
+            // While the open animation runs only the (already cached) thumbnail is shown - decoding a 2048px bitmap
+            // in the middle of the animation is what made it stutter. The sharp version loads once it has settled.
+            val thumbReq = remember(m.uri) {
+                ImageRequest.Builder(ctx).data(ThumbKey(m.uri, 256)).size(256).crossfade(false).build()
             }
-            val req = remember(m.uri, ver, flipped) {
-                ImageRequest.Builder(ctx).data(if (flipped == true) ThumbKey(m.uri, 2048) else m.uri).size(2048)
+            val fullReq = remember(m.uri, ver) {
+                ImageRequest.Builder(ctx).data(m.uri).size(2048)
                     .placeholderMemoryCacheKey("thumb:${m.uri}:256").crossfade(false).build()
             }
             AsyncImage(
-                model = req, contentDescription = m.name, contentScale = ContentScale.Fit,
+                model = if (settled) fullReq else thumbReq, contentDescription = m.name, contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .offset { IntOffset(0, (dragY * 0.6f).roundToInt()) }
-                    .sharedMedia(sharedKey)
                     .fillMaxSize()
                     .graphicsLayer {
                         scaleX = scale; scaleY = scale
