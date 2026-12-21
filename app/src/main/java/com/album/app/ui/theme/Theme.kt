@@ -38,6 +38,7 @@ fun AlbumTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () ->
  * Google Sans (the Pixel system font). The CI workflow downloads it to res/font/google_sans.ttf before building
  * (scripts/fetch_font.sh). If it is missing we silently fall back to the system font.
  */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 private fun albumTypography(ctx: android.content.Context): Typography {
     val id = ctx.resources.getIdentifier("google_sans", "font", ctx.packageName)
     val base = Typography()
