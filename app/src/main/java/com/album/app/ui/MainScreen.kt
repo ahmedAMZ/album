@@ -8,6 +8,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.shape.CircleShape
@@ -67,6 +69,10 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     val favoriteEntries by vm.favoriteEntries.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
     val loaded by vm.loaded.collectAsStateWithLifecycle()
+    val placeMode by vm.placeMode.collectAsStateWithLifecycle()
+    val places by vm.places.collectAsStateWithLifecycle()
+    val placeScan by vm.placeScan.collectAsStateWithLifecycle()
+    var emptyDialog by remember { mutableStateOf(false) }
 
     val selecting = selected.isNotEmpty()
     val navVisible = st.barsVisible || selecting
@@ -175,7 +181,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                     GridPage(
                         vm, entries, loaded, st.folderGrid, "folder", settings, selected, gridPadding, folder.trash,
                         if (folder.trash) stringResource(R.string.trash) else folder.name,
-                        stringResource(R.string.items_count, list.size),
+                        if (folder.trash) stringResource(R.string.trash_subtitle, list.size) else stringResource(R.string.items_count, list.size),
                         stringResource(R.string.empty_library), onItemClick,
                     )
                 }
@@ -200,6 +206,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                 scrolled = scrolled, topInset = topInset,
                 onBack = if (page == 2 && folder != null) ({ st.openFolder = null }) else null,
                 onSort = if (showSort) ({ st.showDisplay = true }) else null,
+                onEmpty = if (inTrash && trash.isNotEmpty()) ({ emptyDialog = true }) else null,
             )
         }
 
@@ -266,6 +273,20 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
         )
     }
 
+    if (emptyDialog) {
+        AlertDialog(
+            onDismissRequest = { emptyDialog = false },
+            title = { Text(stringResource(R.string.empty_trash)) },
+            text = { Text(stringResource(R.string.empty_trash_body, trash.size)) },
+            confirmButton = {
+                TextButton({ emptyDialog = false; launchSender(MediaActions.deleteForever(ctx, trash)) }) {
+                    Text(stringResource(R.string.delete_forever))
+                }
+            },
+            dismissButton = { TextButton({ emptyDialog = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
     if (accessDialog) {
         AlertDialog(
             onDismissRequest = { accessDialog = false },
@@ -277,7 +298,8 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     }
 
     if (st.showDisplay) {
-        DisplaySheet(settings, vm::setGroup, vm::setSort) { st.showDisplay = false }
+        LaunchedEffect(Unit) { vm.scanPlaces() }
+        DisplaySheet(settings, vm::setGroup, vm::setSort, placeMode, places, placeScan, vm::setPlaceMode) { st.showDisplay = false }
     }
 }
 
@@ -322,7 +344,7 @@ private fun CircleBarButton(icon: ImageVector, description: String, onClick: () 
 }
 
 @Composable
-private fun TopBar(scrolled: Boolean, topInset: Dp, onBack: (() -> Unit)?, onSort: (() -> Unit)?) {
+private fun TopBar(scrolled: Boolean, topInset: Dp, onBack: (() -> Unit)?, onSort: (() -> Unit)?, onEmpty: (() -> Unit)? = null) {
     val bg = MaterialTheme.colorScheme.background
     val bgAlpha by animateFloatAsState(if (scrolled) 1f else 0f, label = "barBg")
     Box(
@@ -334,6 +356,23 @@ private fun TopBar(scrolled: Boolean, topInset: Dp, onBack: (() -> Unit)?, onSor
         if (onBack != null) {
             Box(Modifier.align(Alignment.CenterStart)) {
                 CircleBarButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), onBack)
+            }
+        }
+        if (onEmpty != null) {
+            Surface(
+                onClick = onEmpty, shape = CircleShape,
+                color = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                shadowElevation = 2.dp,
+                modifier = Modifier.align(Alignment.CenterEnd).height(44.dp),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Outlined.DeleteForever, null, Modifier.size(20.dp))
+                    Text(stringResource(R.string.empty_trash), style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
         if (onSort != null) {
@@ -402,9 +441,23 @@ private fun FloatingNavBar(current: Int, onSelect: (Int) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun DisplaySheet(settings: ViewSettings, onGroup: (GroupBy) -> Unit, onSort: (SortBy) -> Unit, onDismiss: () -> Unit) {
+private fun DisplaySheet(
+    settings: ViewSettings, onGroup: (GroupBy) -> Unit, onSort: (SortBy) -> Unit,
+    placeMode: PlaceMode, places: List<Pair<String, Int>>, scan: Pair<Int, Int>?, onPlace: (PlaceMode) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    var locGranted by remember {
+        mutableStateOf(ctx.checkSelfPermission(android.Manifest.permission.ACCESS_MEDIA_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+    }
+    val locLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { locGranted = it }
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp).navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Text(stringResource(R.string.display_options), style = MaterialTheme.typography.titleLarge)
             Text(stringResource(R.string.group_by), style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -418,6 +471,38 @@ private fun DisplaySheet(settings: ViewSettings, onGroup: (GroupBy) -> Unit, onS
                     FilterChip(settings.sort == it, { onSort(it) }, { Text(stringResource(it.label())) })
                 }
             }
+
+            Text(stringResource(R.string.location), style = MaterialTheme.typography.titleSmall)
+            if (!locGranted) {
+                OutlinedButton({ locLauncher.launch(android.Manifest.permission.ACCESS_MEDIA_LOCATION) }) {
+                    Text(stringResource(R.string.allow_location))
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(placeMode is PlaceMode.Off, { onPlace(PlaceMode.Off) }, { Text(stringResource(R.string.place_none)) })
+                FilterChip(placeMode is PlaceMode.All, { onPlace(PlaceMode.All) }, { Text(stringResource(R.string.place_all)) })
+                places.forEach { (name, count) ->
+                    FilterChip(
+                        (placeMode as? PlaceMode.Only)?.name == name, { onPlace(PlaceMode.Only(name)) },
+                        { Text("$name · $count") },
+                    )
+                }
+            }
+            if (scan != null) {
+                if (scan.second == 0) {
+                    Text(stringResource(R.string.naming_places), style = MaterialTheme.typography.bodySmall)
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else {
+                    Text(stringResource(R.string.scanning_places, scan.first, scan.second), style = MaterialTheme.typography.bodySmall)
+                    LinearProgressIndicator(progress = { scan.first.toFloat() / scan.second }, modifier = Modifier.fillMaxWidth())
+                }
+            } else if (places.isEmpty()) {
+                Text(stringResource(R.string.no_places), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(
+                stringResource(R.string.places_need_internet), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

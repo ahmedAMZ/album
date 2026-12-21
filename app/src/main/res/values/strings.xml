@@ -22,7 +22,7 @@
     <string name="group_year">Year</string>
     <string name="sort_newest">Newest first</string>
     <string name="sort_oldest">Oldest first</string>
-    <string name="sort_place">By place</string>
+    <string name="sort_place">By folder</string>
     <string name="display_options">Display options</string>
     <string name="group_by">Group by</string>
     <string name="sort_by">Sort by</string>
@@ -130,4 +130,16 @@
     <string name="show_on_map">Show on map</string>
     <string name="no_location">No location in this photo</string>
     <string name="rotate_gestures">Allow rotating images with gestures</string>
+    <string name="place_unknown">No location</string>
+    <string name="location">Location</string>
+    <string name="place_none">No grouping</string>
+    <string name="place_all">All places</string>
+    <string name="scanning_places">Scanning photo locations… %1$d/%2$d</string>
+    <string name="naming_places">Finding place names…</string>
+    <string name="no_places">No photos with a location were found</string>
+    <string name="allow_location">Allow access to photo locations</string>
+    <string name="places_need_internet">Place names need an internet connection the first time.</string>
+    <string name="empty_trash">Empty trash</string>
+    <string name="empty_trash_body">Permanently delete all %1$d items in the trash? This cannot be undone.</string>
+    <string name="trash_subtitle">%1$d items · deleted automatically after 30 days</string>
 </resources>

@@ -75,7 +75,6 @@ fun AlbumRoot(vm: MainViewModel) {
     ).let { fresh -> remember { fresh } }
 
     var viewer by remember { mutableStateOf<ViewerRequest?>(null) }
-    var player by remember { mutableStateOf<Media?>(null) }
     var editing by remember { mutableStateOf<Media?>(null) }
 
     Box(Modifier.fillMaxSize()) {
@@ -92,17 +91,10 @@ fun AlbumRoot(vm: MainViewModel) {
                     if (req == null) {
                         MainScreen(vm, st) { viewer = it }
                     } else {
-                        ViewerScreen(vm, req, onClose = { viewer = null }, onPlay = { player = it }, onEdit = { editing = it })
+                        ViewerScreen(vm, req, onClose = { viewer = null }, onEdit = { editing = it })
                     }
                 }
             }
-        }
-        AnimatedVisibility(
-            visible = player != null,
-            enter = fadeIn() + scaleIn(initialScale = 0.92f),
-            exit = fadeOut(),
-        ) {
-            player?.let { VideoPlayerScreen(it) { player = null } }
         }
         AnimatedVisibility(
             visible = editing != null,

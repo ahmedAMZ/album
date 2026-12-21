@@ -7,6 +7,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.album.app.R
 import com.album.app.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,15 +29,52 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val layout = settings.map { it.group to it.sort }.distinctUntilChanged()
 
-    val allEntries: StateFlow<List<Entry>> = combine(media, layout) { m, (g, s) -> buildEntries(m, g, s) }
-        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    // ---- Places (where the photos were taken) ----
+    private val placeIndex = PlaceIndex(app)
+    private val unknownPlace = app.getString(R.string.place_unknown)
+    val placeOf = MutableStateFlow<Map<Long, String>>(emptyMap())
+    val placeMode = MutableStateFlow<PlaceMode>(PlaceMode.Off)
+    val placeScan = MutableStateFlow<Pair<Int, Int>?>(null)   // (done, total); (0,0) = looking up names
+    private var placeJob: Job? = null
 
-    val videoEntries: StateFlow<List<Entry>> = combine(media, layout) { m, (g, s) ->
-        buildEntries(m.filter { it.isVideo }, g, s)
+    val places: StateFlow<List<Pair<String, Int>>> = combine(media, placeOf) { m, po ->
+        m.mapNotNull { po[it.id] }.groupingBy { it }.eachCount().toList().sortedByDescending { it.second }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val favoriteEntries: StateFlow<List<Entry>> = combine(media, layout) { m, (g, s) ->
-        buildEntries(m.filter { it.isFavorite }, g, s)
+    private fun entriesFor(list: List<Media>, g: GroupBy, s: SortBy, pm: PlaceMode, po: Map<Long, String>): List<Entry> = when (pm) {
+        PlaceMode.Off -> buildEntries(list, g, s)
+        PlaceMode.All -> buildPlaceEntries(list, s, po, unknownPlace)
+        is PlaceMode.Only -> buildEntries(list.filter { po[it.id] == pm.name }, g, s)
+    }
+
+    fun scanPlaces() {
+        if (placeJob?.isActive == true) return
+        val list = media.value
+        if (list.isEmpty()) return
+        placeJob = viewModelScope.launch {
+            placeScan.value = 0 to list.size
+            try {
+                placeOf.value = placeIndex.resolve(list) { d, t -> placeScan.value = d to t }
+            } finally {
+                placeScan.value = null
+            }
+        }
+    }
+
+    fun setPlaceMode(m: PlaceMode) {
+        placeMode.value = m
+        if (m !is PlaceMode.Off) scanPlaces()
+    }
+
+    val allEntries: StateFlow<List<Entry>> = combine(media, layout, placeMode, placeOf) { m, (g, s), pm, po -> entriesFor(m, g, s, pm, po) }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val videoEntries: StateFlow<List<Entry>> = combine(media, layout, placeMode, placeOf) { m, (g, s), pm, po ->
+        entriesFor(m.filter { it.isVideo }, g, s, pm, po)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val favoriteEntries: StateFlow<List<Entry>> = combine(media, layout, placeMode, placeOf) { m, (g, s), pm, po ->
+        entriesFor(m.filter { it.isFavorite }, g, s, pm, po)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val folders: StateFlow<List<Folder>> = media.map { list ->
@@ -83,6 +121,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             loaded.value = true
             media.value = repo.load(false, deep = true)
             trash.value = repo.load(true, deep = true)
+            if (placeMode.value !is PlaceMode.Off) { placeJob?.cancel(); scanPlaces() }
         }
     }
 

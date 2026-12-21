@@ -22,7 +22,7 @@
     <string name="group_year">سنة</string>
     <string name="sort_newest">الأحدث أولاً</string>
     <string name="sort_oldest">الأقدم أولاً</string>
-    <string name="sort_place">حسب المكان</string>
+    <string name="sort_place">حسب المجلد</string>
     <string name="display_options">خيارات العرض</string>
     <string name="group_by">التجميع</string>
     <string name="sort_by">الترتيب</string>
@@ -130,4 +130,16 @@
     <string name="show_on_map">عرض على الخريطة</string>
     <string name="no_location">لا يوجد موقع في هذه الصورة</string>
     <string name="rotate_gestures">السماح بتدوير الصور بالإيماءات</string>
+    <string name="place_unknown">بدون موقع</string>
+    <string name="location">المكان</string>
+    <string name="place_none">بدون تجميع</string>
+    <string name="place_all">كل الأماكن</string>
+    <string name="scanning_places">جارٍ فحص مواقع الصور… %1$d/%2$d</string>
+    <string name="naming_places">جارٍ تحديد أسماء الأماكن…</string>
+    <string name="no_places">لم يتم العثور على صور تحتوي على موقع</string>
+    <string name="allow_location">السماح بالوصول إلى مواقع الصور</string>
+    <string name="places_need_internet">أسماء الأماكن تحتاج اتصالًا بالإنترنت في أول مرة.</string>
+    <string name="empty_trash">إفراغ السلة</string>
+    <string name="empty_trash_body">حذف كل العناصر (%1$d) في السلة نهائيًا؟ لا يمكن التراجع.</string>
+    <string name="trash_subtitle">%1$d عنصر · تُحذف تلقائيًا بعد 30 يومًا</string>
 </resources>

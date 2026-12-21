@@ -21,6 +21,27 @@ sealed interface Entry {
     }
 }
 
+sealed interface PlaceMode {
+    object Off : PlaceMode
+    object All : PlaceMode
+    data class Only(val name: String) : PlaceMode
+}
+
+/** One header per place (most photos first); items without a location go last under [unknown]. */
+fun buildPlaceEntries(list: List<Media>, sort: SortBy, placeOf: Map<Long, String>, unknown: String): List<Entry> {
+    val groups = list.groupBy { placeOf[it.id] ?: "" }
+    val order = groups.entries.sortedWith(
+        compareBy<Map.Entry<String, List<Media>>> { it.key.isEmpty() }.thenByDescending { it.value.size },
+    )
+    val out = ArrayList<Entry>(list.size + groups.size)
+    for ((k, v) in order) {
+        out += Entry.Header(if (k.isEmpty()) unknown else k)
+        val s = if (sort == SortBy.DATE_ASC) v.sortedBy { it.dateTaken } else v.sortedByDescending { it.dateTaken }
+        s.forEach { out += Entry.Item(it) }
+    }
+    return out
+}
+
 fun buildEntries(list: List<Media>, group: GroupBy, sort: SortBy): List<Entry> {
     val sorted = when (sort) {
         SortBy.DATE_DESC -> list.sortedByDescending { it.dateTaken }

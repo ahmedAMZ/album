@@ -100,6 +100,49 @@ object FileOps {
         }
     }
 
+    /** Rotates the pixels of an image file in place (JPEG/PNG/WebP), keeping EXIF dates/GPS and file time. */
+    suspend fun rotateImage(ctx: Context, m: Media, degrees: Int): Boolean = withContext(Dispatchers.IO) {
+        var tmp: File? = null
+        try {
+            val file = File(m.path)
+            val bmp = com.album.app.util.ExifUtil.decodeOriented(ctx, m.uri, 100000) ?: return@withContext false
+            val mx = android.graphics.Matrix().apply { postRotate(degrees.toFloat()) }
+            val out = android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, mx, true)
+            val jpeg = m.mime.contains("jpeg") || m.mime.contains("jpg")
+            val fmt = when {
+                m.mime.contains("png") -> android.graphics.Bitmap.CompressFormat.PNG
+                m.mime.contains("webp") -> android.graphics.Bitmap.CompressFormat.WEBP_LOSSY
+                else -> android.graphics.Bitmap.CompressFormat.JPEG
+            }
+            val t = File(file.parentFile, ".rot_" + file.name)
+            tmp = t
+            t.outputStream().use { out.compress(fmt, 95, it) }
+            if (jpeg) {
+                try {
+                    val old = android.media.ExifInterface(file.path)
+                    val neu = android.media.ExifInterface(t.path)
+                    listOf(
+                        android.media.ExifInterface.TAG_DATETIME_ORIGINAL, android.media.ExifInterface.TAG_DATETIME,
+                        android.media.ExifInterface.TAG_DATETIME_DIGITIZED, android.media.ExifInterface.TAG_MAKE,
+                        android.media.ExifInterface.TAG_MODEL, android.media.ExifInterface.TAG_GPS_LATITUDE,
+                        android.media.ExifInterface.TAG_GPS_LATITUDE_REF, android.media.ExifInterface.TAG_GPS_LONGITUDE,
+                        android.media.ExifInterface.TAG_GPS_LONGITUDE_REF,
+                    ).forEach { tag -> old.getAttribute(tag)?.let { neu.setAttribute(tag, it) } }
+                    neu.saveAttributes()
+                } catch (_: Exception) {
+                }
+            }
+            val modified = file.lastModified()
+            if (!t.renameTo(file)) return@withContext false
+            file.setLastModified(modified)
+            scan(ctx, file.path, m.dateTaken)
+            true
+        } catch (_: Throwable) {
+            tmp?.delete()
+            false
+        }
+    }
+
     private fun copyFile(src: File, dst: File) {
         src.inputStream().use { i -> dst.outputStream().use { o -> i.copyTo(o, 256 * 1024) } }
         dst.setLastModified(src.lastModified())

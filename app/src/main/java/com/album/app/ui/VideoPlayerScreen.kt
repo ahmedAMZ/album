@@ -162,20 +162,32 @@ fun VideoPlayerScreen(media: Media, onClose: () -> Unit) {
             }
             .pointerInput(locked) {
                 if (locked) return@pointerInput
-                var left = true
+                // Three vertical zones: left = brightness, right = volume, middle = swipe DOWN to close the player.
+                var zone = 0            // 0 brightness, 1 volume, 2 close
                 var start = 0f
                 var acc = 0f
+                var closeDy = 0f
                 detectVerticalDragGestures(
                     onDragStart = { o ->
-                        left = o.x < size.width / 2
+                        zone = when {
+                            o.x < size.width * 0.35f -> 0
+                            o.x > size.width * 0.65f -> 1
+                            else -> 2
+                        }
                         acc = 0f
-                        start = if (left) curBrightness() else curVolume()
+                        closeDy = 0f
+                        if (zone == 0) start = curBrightness() else if (zone == 1) start = curVolume()
                     },
+                    onDragEnd = { if (zone == 2 && closeDy > size.height * 0.1f) onClose() },
                     onVerticalDrag = { _, dy ->
-                        acc += -dy / size.height * 1.3f
-                        val v = (start + acc).coerceIn(0f, 1f)
-                        if (left) setBrightness(v) else setVolume(v)
-                        hud = Hud(if (left) Icons.Filled.BrightnessMedium else Icons.Filled.VolumeUp, "${(v * 100).roundToInt()}%")
+                        if (zone == 2) {
+                            closeDy += dy
+                        } else {
+                            acc += -dy / size.height * 1.3f
+                            val v = (start + acc).coerceIn(0f, 1f)
+                            if (zone == 0) setBrightness(v) else setVolume(v)
+                            hud = Hud(if (zone == 0) Icons.Filled.BrightnessMedium else Icons.Filled.VolumeUp, "${(v * 100).roundToInt()}%")
+                        }
                     },
                 )
             },

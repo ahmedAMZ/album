@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.imageLoader
 import coil.request.ImageRequest
 import com.album.app.R
 import com.album.app.data.FileOps
@@ -61,7 +62,7 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onPlay: (Media) -> Unit, onEdit: (Media) -> Unit) {
+fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onEdit: (Media) -> Unit) {
     val ctx = LocalContext.current
     val byId by vm.byId.collectAsStateWithLifecycle()
     val items = remember(byId, req) { req.ids.mapNotNull { byId[it] } }
@@ -74,14 +75,15 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onP
     }
 
     val pager = rememberPagerState(initialPage = req.index.coerceIn(0, items.lastIndex)) { items.size }
-    var chrome by remember { mutableStateOf(true) }
+    var chrome by remember { mutableStateOf(false) }   // first open: only the photo / video
     var info by remember { mutableStateOf(false) }
     val cur = items[pager.currentPage.coerceIn(0, items.lastIndex)]
     val launchSender = rememberIntentSenderLauncher { vm.refresh() }
     val scope = rememberCoroutineScope()
     val prefs = remember { ctx.getSharedPreferences("app", Context.MODE_PRIVATE) }
-    var rotateOn by remember { mutableStateOf(prefs.getBoolean("rotate_gestures", false)) }
+    var rotateOn by remember { mutableStateOf(prefs.getBoolean("rotate_gestures", true)) }
     var menu by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf<Media?>(null) }   // video playing INSIDE the viewer
     var renaming by remember { mutableStateOf(false) }
     var transfer by remember { mutableStateOf<Boolean?>(null) }
     val albumDirs = remember(items) {
@@ -102,12 +104,27 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onP
             val m = items[i]
             ViewerPage(
                 m = m, sharedKey = "${req.origin}-${m.id}",
-                onTap = { chrome = !chrome }, onPlay = { onPlay(m) },
+                onTap = { chrome = !chrome }, onPlay = { playing = m },
                 onSwipeUp = { info = true }, onDismiss = onClose, rotateEnabled = rotateOn,
+                onRotated = { deg ->
+                    if (!FileOps.hasAccess()) {
+                        Toast.makeText(ctx, ctx.getString(R.string.access_body), Toast.LENGTH_LONG).show()
+                        FileOps.openAccessSettings(ctx)
+                        false
+                    } else {
+                        val ok = FileOps.rotateImage(ctx, m, deg)
+                        if (ok) {
+                            ctx.imageLoader.memoryCache?.clear()
+                            ctx.imageLoader.diskCache?.clear()
+                            vm.refresh()
+                        }
+                        ok
+                    }
+                },
             )
         }
 
-        AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(chrome && playing == null, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
             Row(
                 Modifier.fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent)))
@@ -119,9 +136,32 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onP
                     cur.name, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleMedium,
                 )
-                if (!req.trash) Box {
-                    IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more), tint = Color.White) }
+            }
+        }
+
+        AnimatedVisibility(
+            chrome && playing == null, Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
+        ) {
+            Surface(
+                Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+                shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (req.trash) {
+                        BarButton(Icons.Outlined.Restore, R.string.restore) { launchSender(MediaActions.trash(ctx, listOf(cur), false)) }
+                        BarButton(Icons.Outlined.DeleteForever, R.string.delete_forever) { launchSender(MediaActions.deleteForever(ctx, listOf(cur))) }
+                    } else {
+                        BarButton(Icons.Outlined.Share, R.string.share) { MediaActions.share(ctx, listOf(cur)) }
+                        BarButton(if (cur.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, R.string.favorite) {
+                            launchSender(MediaActions.favorite(ctx, listOf(cur), !cur.isFavorite))
+                        }
+                        if (!cur.isVideo) BarButton(Icons.Outlined.Edit, R.string.edit) { onEdit(cur) }
+                        BarButton(Icons.Outlined.Delete, R.string.delete) { launchSender(MediaActions.trash(ctx, listOf(cur), true)) }
+                                        Box {
+                    IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more)) }
                     DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem({ Text(stringResource(R.string.details)) }, { menu = false; info = true })
                         DropdownMenuItem({ Text(stringResource(R.string.rename)) }, { menu = false; renaming = true })
                         DropdownMenuItem({ Text(stringResource(R.string.copy_clipboard)) }, {
                             menu = false
@@ -163,33 +203,15 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onP
                         }
                     }
                 }
-            }
-        }
-
-        AnimatedVisibility(
-            chrome, Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
-        ) {
-            Surface(
-                Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
-                shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (req.trash) {
-                        BarButton(Icons.Outlined.Restore, R.string.restore) { launchSender(MediaActions.trash(ctx, listOf(cur), false)) }
-                        BarButton(Icons.Outlined.DeleteForever, R.string.delete_forever) { launchSender(MediaActions.deleteForever(ctx, listOf(cur))) }
-                    } else {
-                        BarButton(Icons.Outlined.Share, R.string.share) { MediaActions.share(ctx, listOf(cur)) }
-                        BarButton(if (cur.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, R.string.favorite) {
-                            launchSender(MediaActions.favorite(ctx, listOf(cur), !cur.isFavorite))
-                        }
-                        if (!cur.isVideo) BarButton(Icons.Outlined.Edit, R.string.edit) { onEdit(cur) }
-                        BarButton(Icons.Outlined.Delete, R.string.delete) { launchSender(MediaActions.trash(ctx, listOf(cur), true)) }
-                        BarButton(Icons.Outlined.Info, R.string.details) { info = true }
                     }
                 }
             }
         }
+    }
+
+    // The video player lives inside the viewer: same window, no separate screen pops up on top.
+    AnimatedVisibility(visible = playing != null, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
+        playing?.let { VideoPlayerScreen(it) { playing = null } }
     }
 
     if (info) InfoSheet(cur) { info = false }
@@ -244,7 +266,7 @@ private fun BarButton(icon: ImageVector, label: Int, onClick: () -> Unit) {
 @Composable
 private fun ViewerPage(
     m: Media, sharedKey: String, onTap: () -> Unit, onPlay: () -> Unit, onSwipeUp: () -> Unit, onDismiss: () -> Unit,
-    rotateEnabled: Boolean,
+    rotateEnabled: Boolean, onRotated: suspend (Int) -> Boolean,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -254,6 +276,7 @@ private fun ViewerPage(
     var size by remember { mutableStateOf(IntSize.Zero) }
     var dragY by remember { mutableFloatStateOf(0f) }
     var zoomJob by remember { mutableStateOf<Job?>(null) }
+    var ver by remember { mutableIntStateOf(0) }
 
     fun clampOffset(o: Offset, s: Float): Offset {
         val mx = size.width * (s - 1f).coerceAtLeast(0f) / 2f
@@ -329,6 +352,14 @@ private fun ViewerPage(
                         val needRot = rotateEnabled && rotation != snapped
                         if (ts != scale || needRot) {
                             animateTo(ts, clampOffset(offset, ts), if (rotateEnabled) snapped else rotation, 220)
+                            if (needRot) {
+                                scope.launch {
+                                    zoomJob?.join()
+                                    val deg = ((snapped.toInt() % 360) + 360) % 360
+                                    if (deg == 0) rotation = 0f
+                                    else if (onRotated(deg)) { rotation = 0f; ver++ }
+                                }
+                            }
                         } else {
                             offset = clampOffset(offset, scale)
                         }
@@ -369,7 +400,7 @@ private fun ViewerPage(
                 style = MaterialTheme.typography.labelLarge,
             )
         } else {
-            val req = remember(m.uri) {
+            val req = remember(m.uri, ver) {
                 ImageRequest.Builder(ctx).data(m.uri).size(2048)
                     .placeholderMemoryCacheKey("thumb:${m.uri}:256").crossfade(true).build()
             }

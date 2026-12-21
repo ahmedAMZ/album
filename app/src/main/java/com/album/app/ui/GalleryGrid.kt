@@ -1,6 +1,13 @@
 package com.album.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animate
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -200,8 +207,10 @@ fun GalleryGrid(
     val selecting = selected.isNotEmpty()
     val haptic = LocalHapticFeedback.current
     val currentSelected by rememberUpdatedState(selected)
-    val mediaItems by rememberUpdatedState(entries.mapNotNull { (it as? Entry.Item)?.media })
+    val mediaItems = remember(entries) { entries.mapNotNull { (it as? Entry.Item)?.media } }
 
+    val lazyBase = (if (title != null) 1 else 0) + (if (entries.isEmpty() && emptyText != null) 1 else 0)
+    Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
         state = state,
@@ -254,14 +263,110 @@ fun GalleryGrid(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
-                    modifier = Modifier.animateItem().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
                 )
                 is Entry.Item -> MediaCell(
                     m = e.media, origin = origin,
                     selected = e.media.id in selected, selecting = selecting,
                     onClick = { onClick(e.media) },
-                    modifier = Modifier.animateItem(),
+                    modifier = Modifier,
                 )
+            }
+        }
+    }
+    FastScroller(state, padding) { idx ->
+        if (entries.isEmpty()) "" else {
+            var k = (idx - lazyBase).coerceIn(0, entries.lastIndex)
+            var label = ""
+            while (k <= entries.lastIndex) {
+                val e = entries[k]
+                if (e is Entry.Item) { label = android.text.format.DateFormat.format("MMMM yyyy", e.media.dateTaken).toString(); break }
+                k++
+            }
+            if (label.isEmpty()) (entries.lastOrNull { it is Entry.Item } as? Entry.Item)?.let {
+                label = android.text.format.DateFormat.format("MMMM yyyy", it.media.dateTaken).toString()
+            }
+            label
+        }
+    }
+    }
+}
+
+/** Quick-scroll handle: appears while scrolling, drag it to jump anywhere; shows the date of the spot next to it. */
+@Composable
+private fun BoxScope.FastScroller(state: LazyGridState, padding: PaddingValues, label: (Int) -> String) {
+    val scope = rememberCoroutineScope()
+    var dragging by remember { mutableStateOf(false) }
+    var show by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+    var trackPx by remember { mutableFloatStateOf(0f) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val thumbPx = with(density) { 64.dp.toPx() }
+    val moving = state.isScrollInProgress
+    LaunchedEffect(moving, dragging) {
+        if (moving || dragging) show = true else { delay(1300); show = false }
+    }
+    val fraction by remember {
+        derivedStateOf {
+            val info = state.layoutInfo
+            val total = info.totalItemsCount
+            val vis = info.visibleItemsInfo.size
+            when {
+                total <= vis -> 0f
+                !state.canScrollForward -> 1f
+                !state.canScrollBackward -> 0f
+                else -> (state.firstVisibleItemIndex.toFloat() / (total - vis)).coerceIn(0f, 1f)
+            }
+        }
+    }
+    val f = if (dragging) dragFraction else fraction
+    val curFraction by rememberUpdatedState(fraction)
+    val range = (trackPx - thumbPx).coerceAtLeast(1f)
+
+    Box(
+        Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+            .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
+            .width(220.dp)
+            .onSizeChanged { trackPx = it.height.toFloat() },
+        contentAlignment = Alignment.TopEnd,
+    ) {
+        AnimatedVisibility(show, enter = fadeIn(), exit = fadeOut()) {
+            val idx = if (dragging) (dragFraction * (state.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)).toInt()
+            else state.firstVisibleItemIndex
+            Row(
+                Modifier.offset { IntOffset(0, (f * range).roundToInt()) }.height(64.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.Surface(
+                    shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer, shadowElevation = 4.dp,
+                ) {
+                    Text(
+                        label(idx), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    )
+                }
+                Box(
+                    Modifier.width(40.dp).fillMaxHeight().pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = { dragging = true; dragFraction = curFraction },
+                            onDragEnd = { dragging = false },
+                            onDragCancel = { dragging = false },
+                            onVerticalDrag = { c, d ->
+                                c.consume()
+                                dragFraction = (dragFraction + d / range).coerceIn(0f, 1f)
+                                val total = state.layoutInfo.totalItemsCount
+                                scope.launch { state.scrollToItem((dragFraction * (total - 1)).toInt().coerceAtLeast(0)) }
+                            },
+                        )
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.width(if (dragging) 12.dp else 8.dp).height(52.dp)
+                            .clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary),
+                    )
+                }
             }
         }
     }
