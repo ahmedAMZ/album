@@ -51,9 +51,19 @@ import com.album.app.R
 import com.album.app.data.FileOps
 import com.album.app.data.Media
 import com.album.app.data.MediaActions
+import com.album.app.util.ThumbFetcher
+import com.album.app.util.ThumbKey
 import com.album.app.util.formatDuration
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.album.app.util.rememberIntentSenderLauncher
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.album.app.util.findActivity
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.DateFormat
@@ -81,7 +91,19 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onE
     val launchSender = rememberIntentSenderLauncher { vm.refresh() }
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
-    var playing by remember { mutableStateOf<Media?>(null) }   // video playing INSIDE the viewer
+    val view = LocalView.current
+    val activity = remember { ctx.findActivity() }
+    // Immersive: with the buttons hidden the status bar / navigation bar are hidden too; one tap brings everything back.
+    DisposableEffect(chrome) {
+        val c = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
+        c?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (chrome) c?.show(WindowInsetsCompat.Type.systemBars()) else c?.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose { }
+    }
+    DisposableEffect(Unit) {
+        val c = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
+        onDispose { c?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
     var renaming by remember { mutableStateOf(false) }
     var transfer by remember { mutableStateOf<Boolean?>(null) }
     val albumDirs = remember(items) {
@@ -102,7 +124,7 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onE
             val m = items[i]
             ViewerPage(
                 m = m, sharedKey = "${req.origin}-${m.id}",
-                onTap = { chrome = !chrome }, onPlay = { playing = m; chrome = true },
+                onTap = { chrome = !chrome }, active = pager.settledPage == i, chrome = chrome, onControls = { v -> chrome = v },
                 onSwipeUp = { info = true }, onDismiss = onClose, rotateEnabled = true,   // two-finger rotation is always on and auto-saved
                 onRotated = { deg ->
                     if (!FileOps.hasAccess()) {
@@ -112,6 +134,7 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onE
                     } else {
                         val ok = FileOps.rotateImage(ctx, m, deg)
                         if (ok) {
+                            ThumbFetcher.forget(m.uri)
                             ctx.imageLoader.memoryCache?.clear()
                             ctx.imageLoader.diskCache?.clear()
                             vm.refresh()
@@ -120,11 +143,6 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onE
                     }
                 },
             )
-        }
-
-        // Video playing inside the viewer: its tools + seek bar are drawn UNDER the viewer's top bar / floating bar.
-        AnimatedVisibility(visible = playing != null, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
-            playing?.let { VideoPlayerScreen(it, chrome, { v -> chrome = v }) { playing = null } }
         }
 
         AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
@@ -136,7 +154,7 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onE
             ) {
                 IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Color.White) }
                 Text(
-                    cur.name, Modifier.weight(1f).padding(end = if (playing != null) 144.dp else 0.dp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    cur.name, Modifier.weight(1f).padding(end = if (cur.isVideo) 144.dp else 0.dp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
@@ -256,7 +274,7 @@ private fun BarButton(icon: ImageVector, label: Int, onClick: () -> Unit) {
 
 @Composable
 private fun ViewerPage(
-    m: Media, sharedKey: String, onTap: () -> Unit, onPlay: () -> Unit, onSwipeUp: () -> Unit, onDismiss: () -> Unit,
+    m: Media, sharedKey: String, onTap: () -> Unit, active: Boolean, chrome: Boolean, onControls: (Boolean) -> Unit, onSwipeUp: () -> Unit, onDismiss: () -> Unit,
     rotateEnabled: Boolean, onRotated: suspend (Int) -> Boolean,
 ) {
     val ctx = LocalContext.current
@@ -379,20 +397,20 @@ private fun ViewerPage(
                 Modifier.offset { IntOffset(0, (dragY * 0.6f).roundToInt()) }.sharedMedia(sharedKey).fillMaxSize(),
                 ContentScale.Fit,
             )
-            Surface(
-                onClick = onPlay, shape = CircleShape, color = Color.Black.copy(alpha = 0.55f),
-                modifier = Modifier.align(Alignment.Center).size(72.dp),
-            ) {
-                Icon(Icons.Filled.PlayArrow, stringResource(R.string.play), Modifier.padding(16.dp), tint = Color.White)
+            // The player is part of this very page (one window): it starts once the open animation has settled.
+            var ready by remember(m.id) { mutableStateOf(false) }
+            LaunchedEffect(active) {
+                if (active) { delay(VIEWER_ANIM_MS + 60L); ready = true } else ready = false
             }
-            Text(
-                formatDuration(m.durationMs), color = Color.White,
-                modifier = Modifier.align(Alignment.Center).padding(top = 110.dp),
-                style = MaterialTheme.typography.labelLarge,
-            )
+            if (ready) VideoPlayerScreen(m, chrome, onControls, onDismiss)
         } else {
-            val req = remember(m.uri, ver) {
-                ImageRequest.Builder(ctx).data(m.uri).size(2048)
+            // Mirrored front-camera photos (EXIF flip flag) are decoded by our own, flip-aware decoder - the same one the
+            // thumbnails use - because the generic decoder showed them un-mirrored.
+            val flipped by produceState(ThumbFetcher.cachedFlip(m.uri), m.uri, ver) {
+                value = withContext(Dispatchers.IO) { ThumbFetcher.isFlippedImage(ctx, m.uri) }
+            }
+            val req = remember(m.uri, ver, flipped) {
+                ImageRequest.Builder(ctx).data(if (flipped == true) ThumbKey(m.uri, 2048) else m.uri).size(2048)
                     .placeholderMemoryCacheKey("thumb:${m.uri}:256").crossfade(false).build()
             }
             AsyncImage(

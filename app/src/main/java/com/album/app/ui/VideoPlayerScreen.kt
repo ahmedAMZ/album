@@ -142,7 +142,7 @@ fun VideoPlayerScreen(media: Media, controls: Boolean, onControls: (Boolean) -> 
     }
 
     Box(
-        Modifier.fillMaxSize().background(Color.Black)
+        Modifier.fillMaxSize()   // transparent: the viewer's thumbnail shows until the first video frame
             .pointerInput(locked) {
                 detectTapGestures(
                     onTap = { onControls(!controls) },
@@ -192,6 +192,7 @@ fun VideoPlayerScreen(media: Media, controls: Boolean, onControls: (Boolean) -> 
                 val exo = player
                 PlayerView(c).apply {
                     useController = false
+                    setShutterBackgroundColor(0)
                     this.player = exo
                     keepScreenOn = true
                 }
