@@ -1,0 +1,454 @@
+package com.album.app.ui
+
+import android.graphics.Bitmap
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import com.album.app.R
+import com.album.app.data.Media
+import com.album.app.util.saveJpeg
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+private enum class EditTool(val label: Int, val icon: ImageVector) {
+    FILTER(R.string.tool_filters, Icons.Outlined.AutoFixHigh),
+    ADJUST(R.string.tool_adjust, Icons.Outlined.Tune),
+    DRAW(R.string.tool_draw, Icons.Outlined.Brush),
+    TEXT(R.string.tool_text, Icons.Outlined.TextFields),
+    CROP(R.string.tool_crop, Icons.Outlined.Crop),
+}
+
+private class Snapshot(val base: Bitmap, val strokes: List<EditStroke>, val texts: List<EditText>)
+
+private val palette = listOf(
+    Color.White, Color.Black, Color(0xFFF44336), Color(0xFFFF9800), Color(0xFFFFEB3B),
+    Color(0xFF4CAF50), Color(0xFF2196F3), Color(0xFF9C27B0), Color(0xFFE91E63),
+)
+
+private fun presetLabel(p: FilterPreset) = when (p) {
+    FilterPreset.NONE -> R.string.filter_none
+    FilterPreset.MONO -> R.string.filter_mono
+    FilterPreset.SEPIA -> R.string.filter_sepia
+    FilterPreset.VIVID -> R.string.filter_vivid
+    FilterPreset.COOL -> R.string.filter_cool
+    FilterPreset.WARM -> R.string.filter_warm
+    FilterPreset.FADE -> R.string.filter_fade
+}
+
+/** Full-screen photo editor: filters, adjustments, drawing, text, crop/rotate/flip. Saves an edited COPY. */
+@Composable
+fun EditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
+    MaterialTheme(colorScheme = darkColorScheme()) {
+        Surface(Modifier.fillMaxSize(), color = Color(0xFF101010), contentColor = Color.White) {
+            EditorContent(media, onClose, onSaved)
+        }
+    }
+}
+
+@Composable
+private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var base by remember { mutableStateOf<Bitmap?>(null) }
+    var strokes by remember { mutableStateOf(emptyList<EditStroke>()) }
+    var texts by remember { mutableStateOf(emptyList<EditText>()) }
+    var history by remember { mutableStateOf(emptyList<Snapshot>()) }
+    var preset by remember { mutableStateOf(FilterPreset.NONE) }
+    var adjust by remember { mutableStateOf(Adjustments()) }
+    var tool by remember { mutableStateOf(EditTool.FILTER) }
+
+    var penColor by remember { mutableStateOf(Color(0xFFF44336)) }
+    var penSize by remember { mutableFloatStateOf(0.012f) }
+    var live by remember { mutableStateOf(emptyList<Offset>()) }
+
+    var textColor by remember { mutableStateOf(Color.White) }
+    var textSize by remember { mutableFloatStateOf(0.07f) }
+    var selectedId by remember { mutableStateOf<Long?>(null) }
+    var dialogFor by remember { mutableStateOf<Long?>(null) }   // -1 = new text, otherwise id being edited
+    var dialogText by remember { mutableStateOf("") }
+
+    var cropRatio by remember { mutableStateOf<Float?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+
+    LaunchedEffect(media.id) {
+        try {
+            base = loadEditBitmap(ctx, media.uri)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            Toast.makeText(ctx, R.string.load_failed, Toast.LENGTH_SHORT).show()
+            onClose()
+        }
+    }
+
+    val dirty = history.isNotEmpty() || preset != FilterPreset.NONE || !adjust.isDefault
+    fun requestClose() { if (dirty && !saving) confirmDiscard = true else onClose() }
+    BackHandler { requestClose() }
+
+    fun push() {
+        val b = base ?: return
+        history = (history + Snapshot(b, strokes, texts)).takeLast(8)
+    }
+    fun undo() {
+        val s = history.lastOrNull() ?: return
+        base = s.base; strokes = s.strokes; texts = s.texts
+        history = history.dropLast(1)
+        selectedId = null; cropRatio = null
+    }
+    fun applyAnnotated(a: Annotated) { strokes = a.strokes; texts = a.texts }
+
+    fun save() {
+        val b = base ?: return
+        saving = true
+        val st = strokes; val tx = texts; val m = colorMatrixFor(preset, adjust)
+        scope.launch {
+            val ok = withContext(Dispatchers.Default) {
+                try {
+                    val out = renderEdit(b, m, st, tx)
+                    val name = media.name.substringBeforeLast('.') + "_edited_" + System.currentTimeMillis() + ".jpg"
+                    val r = saveJpeg(ctx, out, name, media.dateTaken)
+                    out.recycle()
+                    r
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+            saving = false
+            Toast.makeText(ctx, if (ok) R.string.saved_copy else R.string.save_failed, Toast.LENGTH_SHORT).show()
+            if (ok) onSaved()
+        }
+    }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        // ---- top bar ----
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { requestClose() }) { Icon(Icons.Filled.Close, stringResource(R.string.close)) }
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = { undo() }, enabled = history.isNotEmpty()) {
+                Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.undo))
+            }
+            Button(onClick = { save() }, enabled = !saving && base != null, modifier = Modifier.padding(end = 8.dp)) {
+                if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.save))
+            }
+        }
+
+        // ---- canvas ----
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val bmp = base
+            if (bmp == null) {
+                CircularProgressIndicator()
+            } else {
+                val image = remember(bmp) { bmp.asImageBitmap() }
+                val matrix = remember(preset, adjust) { colorMatrixFor(preset, adjust) }
+                val filter = remember(matrix) { ColorFilter.colorMatrix(ColorMatrix(matrix)) }
+                val crop = cropRatio?.let { cropFor(bmp.width, bmp.height, it) }
+
+                Canvas(
+                    Modifier.fillMaxSize()
+                        .pointerInput(tool, bmp) {
+                            fun norm(o: Offset): Offset {
+                                val f = fitRect(size.width.toFloat(), size.height.toFloat(), bmp.width, bmp.height)
+                                return Offset(((o.x - f.left) / f.width).coerceIn(0f, 1f), ((o.y - f.top) / f.height).coerceIn(0f, 1f))
+                            }
+                            fun hitText(o: Offset): Long? {
+                                val f = fitRect(size.width.toFloat(), size.height.toFloat(), bmp.width, bmp.height)
+                                val px = o.x - f.left
+                                val py = o.y - f.top
+                                return texts.asReversed().firstOrNull { t ->
+                                    textRect(t, f.width, f.height).hits(px, py, 28f)
+                                }?.id
+                            }
+                            when (tool) {
+                                EditTool.DRAW -> detectTapGestures(onTap = { o ->
+                                    push()
+                                    strokes = strokes + EditStroke(penColor.toArgb(), penSize, listOf(norm(o)))
+                                })
+                                EditTool.TEXT -> detectTapGestures(onTap = { o ->
+                                    selectedId = hitText(o)
+                                    selectedId?.let { id -> texts.firstOrNull { it.id == id }?.let { textColor = Color(it.color); textSize = it.size } }
+                                })
+                                else -> {}
+                            }
+                        }
+                        .pointerInput(tool, bmp) {
+                            val f0 = { fitRect(size.width.toFloat(), size.height.toFloat(), bmp.width, bmp.height) }
+                            fun norm(o: Offset): Offset {
+                                val f = f0()
+                                return Offset(((o.x - f.left) / f.width).coerceIn(0f, 1f), ((o.y - f.top) / f.height).coerceIn(0f, 1f))
+                            }
+                            fun commit() {
+                                if (live.size > 1) {
+                                    push()
+                                    strokes = strokes + EditStroke(penColor.toArgb(), penSize, live)
+                                }
+                                live = emptyList()
+                            }
+                            when (tool) {
+                                EditTool.DRAW -> detectDragGestures(
+                                    onDragStart = { live = listOf(norm(it)) },
+                                    onDrag = { ch, _ -> ch.consume(); live = live + norm(ch.position) },
+                                    onDragEnd = { commit() },
+                                    onDragCancel = { commit() },
+                                )
+                                EditTool.TEXT -> detectDragGestures(
+                                    onDragStart = { o ->
+                                        val f = f0()
+                                        val px = o.x - f.left
+                                        val py = o.y - f.top
+                                        val hit = texts.asReversed().firstOrNull { t ->
+                                            textRect(t, f.width, f.height).hits(px, py, 28f)
+                                        }?.id
+                                        if (hit != null) { selectedId = hit; push() }
+                                    },
+                                    onDrag = { ch, d ->
+                                        val id = selectedId
+                                        if (id != null) {
+                                            ch.consume()
+                                            val f = f0()
+                                            texts = texts.map { if (it.id == id) it.copy(x = it.x + d.x / f.width, y = it.y + d.y / f.height) else it }
+                                        }
+                                    },
+                                )
+                                else -> {}
+                            }
+                        },
+                ) {
+                    val fit = fitRect(size.width, size.height, bmp.width, bmp.height)
+                    drawImage(
+                        image = image,
+                        dstOffset = IntOffset(fit.left.roundToInt(), fit.top.roundToInt()),
+                        dstSize = IntSize(fit.width.roundToInt(), fit.height.roundToInt()),
+                        colorFilter = filter,
+                    )
+                    drawIntoCanvas { cv ->
+                        val nc = cv.nativeCanvas
+                        nc.save()
+                        nc.translate(fit.left, fit.top)
+                        nc.clipRect(0f, 0f, fit.width, fit.height)
+                        val all = if (live.isEmpty()) strokes else strokes + EditStroke(penColor.toArgb(), penSize, live)
+                        drawAnnotations(nc, fit.width, fit.height, all, texts, if (tool == EditTool.TEXT) selectedId else null)
+                        nc.restore()
+                    }
+                    if (tool == EditTool.CROP && crop != null) {
+                        val l = fit.left + crop[0] * fit.width
+                        val t = fit.top + crop[1] * fit.height
+                        val r = fit.left + crop[2] * fit.width
+                        val b = fit.top + crop[3] * fit.height
+                        val dim = Color.Black.copy(alpha = 0.6f)
+                        drawRect(dim, Offset(fit.left, fit.top), Size(fit.width, t - fit.top))
+                        drawRect(dim, Offset(fit.left, b), Size(fit.width, fit.bottom - b))
+                        drawRect(dim, Offset(fit.left, t), Size(l - fit.left, b - t))
+                        drawRect(dim, Offset(r, t), Size(fit.right - r, b - t))
+                        drawRect(Color.White, Offset(l, t), Size(r - l, b - t), style = Stroke(width = 3f))
+                    }
+                }
+            }
+        }
+
+        // ---- tool options + tool tabs ----
+        Column(Modifier.fillMaxWidth().background(Color(0xFF1C1C1E)).navigationBarsPadding()) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 120.dp).padding(horizontal = 16.dp, vertical = 10.dp)) {
+                when (tool) {
+                    EditTool.FILTER -> Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterPreset.entries.forEach { p ->
+                            FilterChip(preset == p, { preset = p }, { Text(stringResource(presetLabel(p))) })
+                        }
+                    }
+                    EditTool.ADJUST -> Column {
+                        LabeledSlider(R.string.brightness, adjust.brightness, -0.5f..0.5f) { adjust = adjust.copy(brightness = it) }
+                        LabeledSlider(R.string.contrast, adjust.contrast, 0.5f..1.6f) { adjust = adjust.copy(contrast = it) }
+                        LabeledSlider(R.string.saturation, adjust.saturation, 0f..2f) { adjust = adjust.copy(saturation = it) }
+                        TextButton({ adjust = Adjustments() }, enabled = !adjust.isDefault) { Text(stringResource(R.string.reset)) }
+                    }
+                    EditTool.DRAW -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ColorRow(penColor) { penColor = it }
+                        LabeledSlider(R.string.brush_size, penSize, 0.004f..0.04f) { penSize = it }
+                    }
+                    EditTool.TEXT -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FilledTonalButton({ dialogText = ""; dialogFor = -1L }) {
+                                Icon(Icons.Outlined.TextFields, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.add_text))
+                            }
+                            val sel = texts.firstOrNull { it.id == selectedId }
+                            if (sel != null) {
+                                OutlinedButton({ dialogText = sel.text; dialogFor = sel.id }) { Text(stringResource(R.string.edit_text)) }
+                                IconButton({
+                                    push(); texts = texts.filter { it.id != sel.id }; selectedId = null
+                                }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete_text)) }
+                            }
+                        }
+                        ColorRow(textColor) { c ->
+                            textColor = c
+                            selectedId?.let { id -> texts = texts.map { if (it.id == id) it.copy(color = c.toArgb()) else it } }
+                        }
+                        LabeledSlider(R.string.text_size, textSize, 0.02f..0.2f) { v ->
+                            textSize = v
+                            selectedId?.let { id -> texts = texts.map { if (it.id == id) it.copy(size = v) else it } }
+                        }
+                    }
+                    EditTool.CROP -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val bmp = base
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val ratios = listOf(
+                                R.string.crop_original to null, R.string.crop_1_1 to 1f, R.string.crop_4_3 to 4f / 3f,
+                                R.string.crop_3_4 to 3f / 4f, R.string.crop_16_9 to 16f / 9f, R.string.crop_9_16 to 9f / 16f,
+                            )
+                            ratios.forEach { (label, r) ->
+                                FilterChip(cropRatio == r, { cropRatio = r }, { Text(stringResource(label)) })
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            IconButton({
+                                if (bmp != null) {
+                                    push(); applyAnnotated(Annotated(strokes, texts).rotated(false, bmp.width, bmp.height))
+                                    base = rotateBitmap(bmp, false); cropRatio = null
+                                }
+                            }) { Icon(Icons.Outlined.RotateLeft, stringResource(R.string.rotate_left)) }
+                            IconButton({
+                                if (bmp != null) {
+                                    push(); applyAnnotated(Annotated(strokes, texts).rotated(true, bmp.width, bmp.height))
+                                    base = rotateBitmap(bmp, true); cropRatio = null
+                                }
+                            }) { Icon(Icons.Outlined.RotateRight, stringResource(R.string.rotate_right)) }
+                            IconButton({
+                                if (bmp != null) {
+                                    push(); applyAnnotated(Annotated(strokes, texts).flipped())
+                                    base = flipBitmap(bmp)
+                                }
+                            }) { Icon(Icons.Outlined.Flip, stringResource(R.string.flip_h)) }
+                            Spacer(Modifier.weight(1f))
+                            Button(
+                                onClick = {
+                                    val r = cropRatio
+                                    if (bmp != null && r != null) {
+                                        val c = cropFor(bmp.width, bmp.height, r)
+                                        push(); applyAnnotated(Annotated(strokes, texts).cropped(c))
+                                        base = cropBitmap(bmp, c); cropRatio = null
+                                    }
+                                },
+                                enabled = cropRatio != null,
+                            ) { Text(stringResource(R.string.crop_apply)) }
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                EditTool.entries.forEach { t ->
+                    val sel = t == tool
+                    Column(
+                        Modifier.clickable { tool = t; if (t != EditTool.CROP) cropRatio = null }.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(t.icon, null, tint = if (sel) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.75f))
+                        Text(
+                            stringResource(t.label), style = MaterialTheme.typography.labelSmall,
+                            color = if (sel) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.75f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val d = dialogFor
+    if (d != null) {
+        AlertDialog(
+            onDismissRequest = { dialogFor = null },
+            title = { Text(stringResource(if (d == -1L) R.string.add_text else R.string.edit_text)) },
+            text = {
+                OutlinedTextField(
+                    value = dialogText, onValueChange = { dialogText = it },
+                    placeholder = { Text(stringResource(R.string.text_hint)) }, minLines = 1, maxLines = 4,
+                )
+            },
+            confirmButton = {
+                TextButton({
+                    val txt = dialogText.trim()
+                    if (txt.isNotEmpty()) {
+                        push()
+                        if (d == -1L) {
+                            val item = EditText(System.nanoTime(), txt, 0.5f, 0.5f, textSize, textColor.toArgb())
+                            texts = texts + item
+                            selectedId = item.id
+                        } else {
+                            texts = texts.map { if (it.id == d) it.copy(text = txt) else it }
+                        }
+                    }
+                    dialogFor = null
+                }) { Text(stringResource(R.string.ok)) }
+            },
+            dismissButton = { TextButton({ dialogFor = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text(stringResource(R.string.discard_title)) },
+            confirmButton = { TextButton({ confirmDiscard = false; onClose() }) { Text(stringResource(R.string.discard)) } },
+            dismissButton = { TextButton({ confirmDiscard = false }) { Text(stringResource(R.string.keep_editing)) } },
+        )
+    }
+}
+
+@Composable
+private fun LabeledSlider(label: Int, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(label), Modifier.width(92.dp), style = MaterialTheme.typography.labelLarge)
+        Slider(value = value, onValueChange = onChange, valueRange = range, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun ColorRow(selected: Color, onPick: (Color) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        palette.forEach { c ->
+            Box(
+                Modifier.size(32.dp).background(c, CircleShape)
+                    .border(if (c == selected) 3.dp else 1.dp, if (c == selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.4f), CircleShape)
+                    .clickable { onPick(c) },
+            )
+        }
+    }
+}

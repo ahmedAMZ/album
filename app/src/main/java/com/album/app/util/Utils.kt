@@ -50,19 +50,21 @@ fun formatDuration(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
 
-fun saveJpeg(ctx: Context, bmp: Bitmap, name: String) {
+fun saveJpeg(ctx: Context, bmp: Bitmap, name: String, dateTaken: Long? = null): Boolean {
     val r = ctx.contentResolver
     val v = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, name)
         put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
         put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Album")
         put(MediaStore.MediaColumns.IS_PENDING, 1)
+        if (dateTaken != null) put(MediaStore.MediaColumns.DATE_TAKEN, dateTaken)
     }
-    val uri = r.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v) ?: return
-    r.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+    val uri = r.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v) ?: return false
+    val ok = r.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) } ?: false
     v.clear()
     v.put(MediaStore.MediaColumns.IS_PENDING, 0)
     r.update(uri, v, null, null)
+    return ok
 }
 
 /** Returns a function that launches a MediaStore consent dialog and calls [onOk] when the user accepts. */

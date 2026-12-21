@@ -49,7 +49,7 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onPlay: (Media) -> Unit) {
+fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onPlay: (Media) -> Unit, onEdit: (Media) -> Unit) {
     val ctx = LocalContext.current
     val byId by vm.byId.collectAsStateWithLifecycle()
     val items = remember(byId, req) { req.ids.mapNotNull { byId[it] } }
@@ -109,7 +109,7 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onP
                         BarButton(if (cur.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, R.string.favorite) {
                             launchSender(MediaActions.favorite(ctx, listOf(cur), !cur.isFavorite))
                         }
-                        BarButton(Icons.Outlined.Edit, R.string.edit) { MediaActions.edit(ctx, cur) }
+                        if (!cur.isVideo) BarButton(Icons.Outlined.Edit, R.string.edit) { onEdit(cur) }
                         BarButton(Icons.Outlined.Delete, R.string.delete) { launchSender(MediaActions.trash(ctx, listOf(cur), true)) }
                         BarButton(Icons.Outlined.Info, R.string.details) { info = true }
                     }

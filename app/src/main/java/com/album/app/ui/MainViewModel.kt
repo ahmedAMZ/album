@@ -75,11 +75,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
+            // Pass 1: fast (cached dates). Pass 2: reads EXIF / video metadata for new items and re-sorts.
             val a = repo.load(false)
             val b = repo.load(true)
             media.value = a
             trash.value = b
             loaded.value = true
+            media.value = repo.load(false, deep = true)
+            trash.value = repo.load(true, deep = true)
         }
     }
 
@@ -89,4 +92,5 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggle(id: Long) { selected.update { if (id in it) it - id else it + id } }
     fun clearSelection() { selected.value = emptySet() }
+    fun setSelection(ids: Set<Long>) { selected.value = ids }
 }

@@ -1,0 +1,230 @@
+package com.album.app.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.DashPathEffect
+import android.graphics.ImageDecoder
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.net.Uri
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.ColorMatrix as AndroidColorMatrix
+import android.graphics.Matrix as AndroidMatrix
+import android.graphics.Paint as AndroidPaint
+import android.graphics.Path as AndroidPath
+
+/** A freehand stroke. Coordinates are 0..1 of the image; [width] is a fraction of the image width. */
+data class EditStroke(val color: Int, val width: Float, val pts: List<Offset>)
+
+/** A text label. [x]/[y] is its centre (0..1 of the image); [size] is the text height as a fraction of the image width. */
+data class EditText(val id: Long, val text: String, val x: Float, val y: Float, val size: Float, val color: Int)
+
+enum class FilterPreset { NONE, MONO, SEPIA, VIVID, COOL, WARM, FADE }
+
+data class Adjustments(val brightness: Float = 0f, val contrast: Float = 1f, val saturation: Float = 1f) {
+    val isDefault get() = brightness == 0f && contrast == 1f && saturation == 1f
+}
+
+// ---------------------------------------------------------------- colour
+
+private fun contrastM(c: Float) = AndroidColorMatrix(
+    floatArrayOf(
+        c, 0f, 0f, 0f, (1 - c) * 128f,
+        0f, c, 0f, 0f, (1 - c) * 128f,
+        0f, 0f, c, 0f, (1 - c) * 128f,
+        0f, 0f, 0f, 1f, 0f,
+    ),
+)
+
+private fun translateM(t: Float) = AndroidColorMatrix(
+    floatArrayOf(
+        1f, 0f, 0f, 0f, t,
+        0f, 1f, 0f, 0f, t,
+        0f, 0f, 1f, 0f, t,
+        0f, 0f, 0f, 1f, 0f,
+    ),
+)
+
+fun colorMatrixFor(p: FilterPreset, a: Adjustments): FloatArray {
+    val cm = AndroidColorMatrix()
+    when (p) {
+        FilterPreset.NONE -> {}
+        FilterPreset.MONO -> cm.setSaturation(0f)
+        FilterPreset.SEPIA -> cm.set(
+            floatArrayOf(
+                0.393f, 0.769f, 0.189f, 0f, 0f,
+                0.349f, 0.686f, 0.168f, 0f, 0f,
+                0.272f, 0.534f, 0.131f, 0f, 0f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        )
+        FilterPreset.VIVID -> { cm.setSaturation(1.5f); cm.postConcat(contrastM(1.1f)) }
+        FilterPreset.COOL -> cm.setScale(0.92f, 1f, 1.1f, 1f)
+        FilterPreset.WARM -> cm.setScale(1.1f, 1f, 0.9f, 1f)
+        FilterPreset.FADE -> { cm.postConcat(contrastM(0.85f)); cm.postConcat(translateM(18f)) }
+    }
+    cm.postConcat(AndroidColorMatrix().apply { setSaturation(a.saturation) })
+    cm.postConcat(contrastM(a.contrast))
+    cm.postConcat(translateM(a.brightness * 255f))
+    return cm.array.copyOf()
+}
+
+// ---------------------------------------------------------------- annotations
+
+private fun textPaint(t: EditText, w: Float) = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+    textAlign = AndroidPaint.Align.CENTER
+    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    color = t.color
+    textSize = t.size * w
+}
+
+/** Touch test with some slack (RectF.inset needs API 34, so do it by hand). */
+fun RectF.hits(x: Float, y: Float, pad: Float): Boolean = x >= left - pad && x <= right + pad && y >= top - pad && y <= bottom + pad
+
+/** Bounding box of a text label in a w x h surface. */
+fun textRect(t: EditText, w: Float, h: Float): RectF {
+    val p = textPaint(t, w)
+    val lines = t.text.split('\n')
+    val lh = p.fontSpacing
+    val total = lh * lines.size
+    val maxW = lines.maxOf { p.measureText(it) }
+    val top = t.y * h - total / 2
+    return RectF(t.x * w - maxW / 2, top, t.x * w + maxW / 2, top + total)
+}
+
+/** Draws strokes and texts onto [c], scaled to a w x h surface. Used for both the live preview and the export. */
+fun drawAnnotations(
+    c: AndroidCanvas, w: Float, h: Float, strokes: List<EditStroke>, texts: List<EditText>, selectedId: Long? = null,
+) {
+    val sp = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = AndroidPaint.Cap.ROUND
+        strokeJoin = AndroidPaint.Join.ROUND
+    }
+    for (s in strokes) {
+        if (s.pts.isEmpty()) continue
+        sp.color = s.color
+        sp.strokeWidth = s.width * w
+        if (s.pts.size == 1) {
+            sp.style = AndroidPaint.Style.FILL
+            c.drawCircle(s.pts[0].x * w, s.pts[0].y * h, s.width * w / 2f, sp)
+        } else {
+            sp.style = AndroidPaint.Style.STROKE
+            val path = AndroidPath()
+            path.moveTo(s.pts[0].x * w, s.pts[0].y * h)
+            for (i in 1 until s.pts.size) path.lineTo(s.pts[i].x * w, s.pts[i].y * h)
+            c.drawPath(path, sp)
+        }
+    }
+    for (t in texts) {
+        val p = textPaint(t, w)
+        val lines = t.text.split('\n')
+        val lh = p.fontSpacing
+        val top = t.y * h - lh * lines.size / 2
+        p.setShadowLayer(t.size * w * 0.05f, 0f, 0f, 0xAA000000.toInt())
+        lines.forEachIndexed { i, line -> c.drawText(line, t.x * w, top + lh * i - p.ascent(), p) }
+        if (t.id == selectedId) {
+            val r = textRect(t, w, h)
+            val pad = t.size * w * 0.2f
+            val op = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                style = AndroidPaint.Style.STROKE
+                color = 0xFFFFFFFF.toInt()
+                strokeWidth = maxOf(2f, w * 0.004f)
+                pathEffect = DashPathEffect(floatArrayOf(14f, 10f), 0f)
+            }
+            c.drawRect(r.left - pad, r.top - pad, r.right + pad, r.bottom + pad, op)
+        }
+    }
+}
+
+/** Final picture: filter/adjustments applied to the photo, annotations drawn on top at full resolution. */
+fun renderEdit(base: Bitmap, matrix: FloatArray, strokes: List<EditStroke>, texts: List<EditText>): Bitmap {
+    val out = Bitmap.createBitmap(base.width, base.height, Bitmap.Config.ARGB_8888)
+    val c = AndroidCanvas(out)
+    val p = AndroidPaint(AndroidPaint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(AndroidColorMatrix(matrix)) }
+    c.drawBitmap(base, 0f, 0f, p)
+    drawAnnotations(c, base.width.toFloat(), base.height.toFloat(), strokes, texts)
+    return out
+}
+
+// ---------------------------------------------------------------- geometry
+
+fun fitRect(cw: Float, ch: Float, bw: Int, bh: Int): Rect {
+    val s = minOf(cw / bw, ch / bh)
+    val w = bw * s
+    val h = bh * s
+    val l = (cw - w) / 2f
+    val t = (ch - h) / 2f
+    return Rect(l, t, l + w, t + h)
+}
+
+/** Normalised (l, t, r, b) of the biggest centred crop with the given width/height ratio. */
+fun cropFor(bw: Int, bh: Int, ratio: Float): FloatArray {
+    val cur = bw.toFloat() / bh
+    val cw: Float
+    val ch: Float
+    if (cur > ratio) { cw = bh * ratio; ch = bh.toFloat() } else { cw = bw.toFloat(); ch = bw / ratio }
+    val l = (1f - cw / bw) / 2f
+    val t = (1f - ch / bh) / 2f
+    return floatArrayOf(l, t, 1f - l, 1f - t)
+}
+
+class Annotated(val strokes: List<EditStroke>, val texts: List<EditText>)
+
+fun rotateBitmap(src: Bitmap, clockwise: Boolean): Bitmap =
+    Bitmap.createBitmap(src, 0, 0, src.width, src.height, AndroidMatrix().apply { postRotate(if (clockwise) 90f else -90f) }, true)
+
+fun flipBitmap(src: Bitmap): Bitmap =
+    Bitmap.createBitmap(src, 0, 0, src.width, src.height, AndroidMatrix().apply { preScale(-1f, 1f) }, true)
+
+fun cropBitmap(src: Bitmap, r: FloatArray): Bitmap {
+    val x = (r[0] * src.width).roundToInt().coerceIn(0, src.width - 1)
+    val y = (r[1] * src.height).roundToInt().coerceIn(0, src.height - 1)
+    val w = ((r[2] - r[0]) * src.width).roundToInt().coerceIn(1, src.width - x)
+    val h = ((r[3] - r[1]) * src.height).roundToInt().coerceIn(1, src.height - y)
+    return Bitmap.createBitmap(src, x, y, w, h)
+}
+
+/** Keeps drawings in place after the photo is rotated 90 degrees. [oldW]/[oldH] are the size before rotating. */
+fun Annotated.rotated(clockwise: Boolean, oldW: Int, oldH: Int): Annotated {
+    val k = oldW.toFloat() / oldH   // new width = old height -> widths expressed relative to the new width
+    fun m(o: Offset) = if (clockwise) Offset(1f - o.y, o.x) else Offset(o.y, 1f - o.x)
+    return Annotated(
+        strokes.map { it.copy(width = it.width * k, pts = it.pts.map(::m)) },
+        texts.map { val p = m(Offset(it.x, it.y)); it.copy(x = p.x, y = p.y, size = it.size * k) },
+    )
+}
+
+fun Annotated.flipped(): Annotated = Annotated(
+    strokes.map { s -> s.copy(pts = s.pts.map { Offset(1f - it.x, it.y) }) },
+    texts.map { it.copy(x = 1f - it.x) },
+)
+
+fun Annotated.cropped(r: FloatArray): Annotated {
+    val w = r[2] - r[0]
+    val h = r[3] - r[1]
+    fun m(o: Offset) = Offset((o.x - r[0]) / w, (o.y - r[1]) / h)
+    return Annotated(
+        strokes.map { it.copy(width = it.width / w, pts = it.pts.map(::m)) },
+        texts.map { val p = m(Offset(it.x, it.y)); it.copy(x = p.x, y = p.y, size = it.size / w) },
+    )
+}
+
+suspend fun loadEditBitmap(ctx: Context, uri: Uri, maxSide: Int = 3072): Bitmap = withContext(Dispatchers.IO) {
+    val src = ImageDecoder.createSource(ctx.contentResolver, uri)
+    ImageDecoder.decodeBitmap(src) { dec, info, _ ->
+        dec.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val w = info.size.width
+        val h = info.size.height
+        val s = maxOf(w, h)
+        if (s > maxSide) {
+            val f = maxSide.toFloat() / s
+            dec.setTargetSize(maxOf(1, (w * f).roundToInt()), maxOf(1, (h * f).roundToInt()))
+        }
+    }
+}

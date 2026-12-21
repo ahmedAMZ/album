@@ -4,10 +4,17 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.CircleShape
@@ -85,6 +92,89 @@ private fun Modifier.pinchToZoom(onZoom: (Float) -> Unit, onEnd: () -> Unit): Mo
     }
 }
 
+/**
+ * Long-press a thumbnail and, without lifting the finger, drag across others to select a whole range
+ * (drag back to shrink it; drag near the top/bottom edge to auto-scroll). If the first item was already
+ * selected the drag de-selects instead.
+ */
+private fun Modifier.dragSelect(
+    state: LazyGridState,
+    scope: CoroutineScope,
+    items: () -> List<Media>,
+    selected: () -> Set<Long>,
+    onSetSelection: (Set<Long>) -> Unit,
+    onHaptic: () -> Unit,
+): Modifier = pointerInput(state) {
+    val edge = 90.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val slop = viewConfiguration.touchSlop
+        val isLong = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (true) {
+                val ev = awaitPointerEvent()
+                val c = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                if (ev.changes.size > 1 || c.isConsumed || !c.pressed ||
+                    (c.position - down.position).getDistance() > slop
+                ) return@withTimeoutOrNull false
+            }
+            true
+        }
+        if (isLong != null) return@awaitEachGesture   // released / moved before the long press -> normal tap or scroll
+
+        val flat = items()
+        val index = HashMap<Long, Int>(flat.size).also { m -> flat.forEachIndexed { i, x -> m[x.id] = i } }
+        fun hit(pos: Offset): Int? {
+            val info = state.layoutInfo.visibleItemsInfo.firstOrNull {
+                pos.x >= it.offset.x && pos.x < it.offset.x + it.size.width &&
+                    pos.y >= it.offset.y && pos.y < it.offset.y + it.size.height
+            } ?: return null
+            val key = info.key as? String ?: return null
+            if (!key.startsWith("m-")) return null
+            return index[key.substring(2).toLongOrNull() ?: return null]
+        }
+
+        val anchor = hit(down.position) ?: return@awaitEachGesture
+        val base = selected()
+        val selectMode = flat[anchor].id !in base
+        fun applyRange(j: Int) {
+            val range = HashSet<Long>()
+            for (k in minOf(anchor, j)..maxOf(anchor, j)) range += flat[k].id
+            onSetSelection(if (selectMode) base + range else base - range)
+        }
+        applyRange(anchor)
+        onHaptic()
+
+        var last = down.position
+        val job = scope.launch {
+            while (isActive) {
+                val h = size.height.toFloat()
+                val speed = when {
+                    last.y < edge -> -(edge - last.y) / edge * 28f
+                    last.y > h - edge -> (last.y - (h - edge)) / edge * 28f
+                    else -> 0f
+                }
+                if (speed != 0f) {
+                    state.scrollBy(speed)
+                    hit(last)?.let { applyRange(it) }
+                }
+                delay(16)
+            }
+        }
+        try {
+            while (true) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                c.consume()
+                if (!c.pressed) break
+                last = c.position
+                hit(c.position)?.let { applyRange(it) }
+            }
+        } finally {
+            job.cancel()
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GalleryGrid(
@@ -94,7 +184,7 @@ fun GalleryGrid(
     selected: Set<Long>,
     origin: String,
     onClick: (Media) -> Unit,
-    onLongClick: (Media) -> Unit,
+    onSetSelection: (Set<Long>) -> Unit,
     padding: PaddingValues,
     state: LazyGridState,
     modifier: Modifier = Modifier,
@@ -108,6 +198,9 @@ fun GalleryGrid(
     val cols by rememberUpdatedState(columns)
     val change by rememberUpdatedState(onColumnsChange)
     val selecting = selected.isNotEmpty()
+    val haptic = LocalHapticFeedback.current
+    val currentSelected by rememberUpdatedState(selected)
+    val mediaItems by rememberUpdatedState(entries.mapNotNull { (it as? Entry.Item)?.media })
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
@@ -131,6 +224,11 @@ fun GalleryGrid(
                     acc = 1f
                     scope.launch { animate(visual, 1f) { v, _ -> visual = v } }
                 },
+            )
+            .dragSelect(
+                state = state, scope = scope,
+                items = { mediaItems }, selected = { currentSelected }, onSetSelection = onSetSelection,
+                onHaptic = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
             )
             .graphicsLayer { scaleX = visual; scaleY = visual },
     ) {
@@ -161,7 +259,7 @@ fun GalleryGrid(
                 is Entry.Item -> MediaCell(
                     m = e.media, origin = origin,
                     selected = e.media.id in selected, selecting = selecting,
-                    onClick = { onClick(e.media) }, onLongClick = { onLongClick(e.media) },
+                    onClick = { onClick(e.media) },
                     modifier = Modifier.animateItem(),
                 )
             }
@@ -173,14 +271,14 @@ fun GalleryGrid(
 @Composable
 private fun MediaCell(
     m: Media, origin: String, selected: Boolean, selecting: Boolean,
-    onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier,
+    onClick: () -> Unit, modifier: Modifier,
 ) {
     val pad by animateDpAsState(if (selected) 12.dp else 0.dp, label = "selPad")
     Box(
         modifier
             .aspectRatio(1f)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .clickable(onClick = onClick),
     ) {
         Thumb(
             m, 256,

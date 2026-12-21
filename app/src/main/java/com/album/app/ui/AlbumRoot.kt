@@ -38,7 +38,7 @@ class MainState(
 val LocalSharedScope = compositionLocalOf<SharedTransitionScope?> { null }
 val LocalAnimScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
 
-const val VIEWER_ANIM_MS = 360
+const val VIEWER_ANIM_MS = 200
 
 /**
  * Marks a view as shared between the grid thumbnail and the viewer image.
@@ -76,6 +76,7 @@ fun AlbumRoot(vm: MainViewModel) {
 
     var viewer by remember { mutableStateOf<ViewerRequest?>(null) }
     var player by remember { mutableStateOf<Media?>(null) }
+    var editing by remember { mutableStateOf<Media?>(null) }
 
     Box(Modifier.fillMaxSize()) {
         SharedTransitionLayout {
@@ -91,7 +92,7 @@ fun AlbumRoot(vm: MainViewModel) {
                     if (req == null) {
                         MainScreen(vm, st) { viewer = it }
                     } else {
-                        ViewerScreen(vm, req, onClose = { viewer = null }, onPlay = { player = it })
+                        ViewerScreen(vm, req, onClose = { viewer = null }, onPlay = { player = it }, onEdit = { editing = it })
                     }
                 }
             }
@@ -102,6 +103,15 @@ fun AlbumRoot(vm: MainViewModel) {
             exit = fadeOut(),
         ) {
             player?.let { VideoPlayerScreen(it) { player = null } }
+        }
+        AnimatedVisibility(
+            visible = editing != null,
+            enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.96f, animationSpec = tween(160)),
+            exit = fadeOut(tween(120)),
+        ) {
+            editing?.let { m ->
+                EditorScreen(m, onClose = { editing = null }, onSaved = { editing = null; vm.refresh() })
+            }
         }
     }
 }

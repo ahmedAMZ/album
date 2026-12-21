@@ -1,5 +1,6 @@
 package com.album.app.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
@@ -76,6 +77,19 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
 
     val launchSender = rememberIntentSenderLauncher { vm.clearSelection(); vm.refresh() }
 
+    val selItems = remember(selected, byId) { selected.mapNotNull { byId[it] } }
+    var moveDialog by remember { mutableStateOf(false) }
+    var pendingMove by remember { mutableStateOf<Pair<List<Media>, String>?>(null) }
+    val launchMove = rememberIntentSenderLauncher {
+        val pm = pendingMove
+        pendingMove = null
+        if (pm != null) scope.launch {
+            val n = MediaActions.performMove(ctx, pm.first, pm.second)
+            Toast.makeText(ctx, ctx.getString(R.string.moved_count, n, pm.first.size), Toast.LENGTH_SHORT).show()
+            vm.clearSelection(); vm.refresh()
+        }
+    }
+
     val photoCount = remember(media) { media.count { !it.isVideo } }
     val videoCount = remember(media) { media.count { it.isVideo } }
 
@@ -118,14 +132,6 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     }
 
     val gridPadding = PaddingValues(top = topInset + TOP_BAR_HEIGHT, bottom = bottomInset + 112.dp)
-
-    val pageTitle = when {
-        page == 2 && folder != null -> if (folder.trash) stringResource(R.string.trash) else folder.name
-        page == 0 -> stringResource(R.string.title_all)
-        page == 1 -> stringResource(R.string.tab_videos)
-        page == 2 -> stringResource(R.string.tab_folders)
-        else -> stringResource(R.string.tab_favorites)
-    }
 
     Box(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).nestedScroll(nested),
@@ -178,14 +184,15 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
         }
 
         // ---- Normal top bar: back button, compact title once scrolled, and a clearly visible Sort button ----
+        // Hides while scrolling down, comes back when scrolling up.
         AnimatedVisibility(
-            visible = !selecting,
+            visible = !selecting && st.barsVisible,
             modifier = Modifier.align(Alignment.TopStart),
-            enter = fadeIn(), exit = fadeOut(),
+            enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut(),
         ) {
             val showSort = page != 2 || (folder != null && !folder.trash)
             TopBar(
-                title = pageTitle, scrolled = scrolled, topInset = topInset,
+                scrolled = scrolled, topInset = topInset,
                 onBack = if (page == 2 && folder != null) ({ st.openFolder = null }) else null,
                 onSort = if (showSort) ({ st.showDisplay = true }) else null,
             )
@@ -198,13 +205,13 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
             enter = slideInVertically { -it } + fadeIn(),
             exit = slideOutVertically { -it } + fadeOut(),
         ) {
-            val selItems = selected.mapNotNull { byId[it] }
             SelectionBar(stringResource(R.string.selected_count, selected.size), topInset, { vm.clearSelection() }) {
                 if (inTrash) {
                     IconButton({ launchSender(MediaActions.trash(ctx, selItems, false)) }) { Icon(Icons.Outlined.Restore, stringResource(R.string.restore)) }
                     IconButton({ launchSender(MediaActions.deleteForever(ctx, selItems)) }) { Icon(Icons.Outlined.DeleteForever, stringResource(R.string.delete_forever)) }
                 } else {
                     IconButton({ MediaActions.share(ctx, selItems) }) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
+                    IconButton({ moveDialog = true }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
                     IconButton({ launchSender(MediaActions.trash(ctx, selItems, true)) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
                 }
             }
@@ -222,6 +229,18 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                 scope.launch { st.pager.animateScrollToPage(i) }
             }
         }
+    }
+
+    if (moveDialog && selItems.isNotEmpty()) {
+        MoveDialog(
+            folders = folders, items = selItems,
+            onPick = { rel ->
+                moveDialog = false
+                pendingMove = selItems to rel
+                launchMove(MediaActions.writeRequest(ctx, selItems))
+            },
+            onDismiss = { moveDialog = false },
+        )
     }
 
     if (st.showDisplay) {
@@ -246,7 +265,7 @@ private fun GridPage(
             selected = selected,
             origin = origin,
             onClick = { m -> onItemClick(entries, m, origin, trash) },
-            onLongClick = { m -> vm.toggle(m.id) },
+            onSetSelection = vm::setSelection,
             padding = padding,
             state = state,
             title = title,
@@ -270,7 +289,7 @@ private fun CircleBarButton(icon: ImageVector, description: String, onClick: () 
 }
 
 @Composable
-private fun TopBar(title: String, scrolled: Boolean, topInset: Dp, onBack: (() -> Unit)?, onSort: (() -> Unit)?) {
+private fun TopBar(scrolled: Boolean, topInset: Dp, onBack: (() -> Unit)?, onSort: (() -> Unit)?) {
     val bg = MaterialTheme.colorScheme.background
     val bgAlpha by animateFloatAsState(if (scrolled) 1f else 0f, label = "barBg")
     Box(
@@ -283,16 +302,6 @@ private fun TopBar(title: String, scrolled: Boolean, topInset: Dp, onBack: (() -
             Box(Modifier.align(Alignment.CenterStart)) {
                 CircleBarButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), onBack)
             }
-        }
-        AnimatedVisibility(
-            visible = scrolled,
-            modifier = Modifier.align(Alignment.Center).padding(horizontal = 110.dp),
-            enter = fadeIn(), exit = fadeOut(),
-        ) {
-            Text(
-                title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
         }
         if (onSort != null) {
             Surface(
