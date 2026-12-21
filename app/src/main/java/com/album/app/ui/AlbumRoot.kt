@@ -53,10 +53,13 @@ class MainState(
 }
 
 /** Opening / closing time of the viewer. */
-const val VIEWER_ANIM_MS = 224
+const val VIEWER_ANIM_MS = 290
 
 /** Material "emphasized decelerate" curve: quick start, very soft landing. */
 val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+/** Open / close of the viewer: eases in a little AND lands softly, so the picture glides instead of snapping. */
+val ViewerEasing = CubicBezierEasing(0.33f, 0.0f, 0.12f, 1f)
 
 /**
  * Lets the viewer find the on-screen rectangle of a grid thumbnail (to fly the picture out of / back into its cell),
@@ -122,7 +125,7 @@ fun AlbumRoot(vm: MainViewModel) {
             progress.snapTo(0f)
             viewer = req
             withFrameNanos { }          // let the viewer compose in a frame of its own, then start the clock
-            progress.animateTo(1f, tween(VIEWER_ANIM_MS, easing = EmphasizedEasing))
+            progress.animateTo(1f, tween(VIEWER_ANIM_MS, easing = ViewerEasing))
             heroOn = false
             busy = false
         }
@@ -140,7 +143,7 @@ fun AlbumRoot(vm: MainViewModel) {
             dragOffset = drag
             registry.hiddenKey = "${req.origin}-$id"
             heroOn = true
-            progress.animateTo(0f, tween(VIEWER_ANIM_MS * 7 / 8, easing = EmphasizedEasing))
+            progress.animateTo(0f, tween(VIEWER_ANIM_MS * 9 / 10, easing = ViewerEasing))
             viewer = null
             heroOn = false
             registry.hiddenKey = null
@@ -193,7 +196,7 @@ fun AlbumRoot(vm: MainViewModel) {
 @Composable
 private fun Hero(m: Media, from: Rect?, progress: () -> Float, dragOffset: Float) {
     val ctx = LocalContext.current
-    val bmp = remember(m.uri) { ctx.imageLoader.memoryCache?.get(MemoryCache.Key("thumb:${m.uri}:256"))?.bitmap }
+    val bmp = remember(m.uri) { ctx.imageLoader.memoryCache?.get(MemoryCache.Key(com.album.app.util.thumbCacheKey(m.uri, 256, com.album.app.util.ImageVersion.of(m.id))))?.bitmap }
     val aspect = remember(m.uri, bmp) {
         when {
             bmp != null && bmp.height > 0 -> bmp.width.toFloat() / bmp.height

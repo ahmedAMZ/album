@@ -77,7 +77,8 @@ fun ViewerScreen(
 ) {
     val ctx = LocalContext.current
     val byId by vm.byId.collectAsStateWithLifecycle()
-    val items = remember(byId, req) { req.ids.mapNotNull { byId[it] } }
+    var removed by remember(req) { mutableStateOf(emptySet<Long>()) }   // pictures deleted / restored while viewing
+    val items = remember(byId, req, removed) { req.ids.filter { it !in removed }.mapNotNull { byId[it] } }
     BackHandler(onBack = onClose)
 
     if (items.isEmpty()) {
@@ -90,8 +91,25 @@ fun ViewerScreen(
     var chrome by remember { mutableStateOf(false) }   // first open: only the photo / video
     var info by remember { mutableStateOf(false) }
     val cur = items[pager.currentPage.coerceIn(0, items.lastIndex)]
-    val launchSender = rememberIntentSenderLauncher { vm.refresh() }
     val scope = rememberCoroutineScope()
+    var pendingRemove by remember { mutableStateOf<Long?>(null) }
+    val launchSender = rememberIntentSenderLauncher {
+        val id = pendingRemove
+        pendingRemove = null
+        if (id != null) {
+            // Glide to the next picture first (previous one if this was the last), then drop the deleted one from the pager.
+            scope.launch {
+                val idx = items.indexOfFirst { it.id == id }
+                if (idx in 0 until items.lastIndex && pager.currentPage == idx) {
+                    try { pager.animateScrollToPage(idx + 1) } catch (_: Exception) {}
+                }
+                removed = removed + id
+            }
+        }
+        vm.refresh()
+    }
+    /** Launches a consent dialog for an action that makes the current picture disappear from this list. */
+    fun launchRemoving(sender: android.content.IntentSender) { pendingRemove = cur.id; launchSender(sender) }
     var menu by remember { mutableStateOf(false) }
     val view = LocalView.current
     val activity = remember { ctx.findActivity() }
@@ -173,15 +191,15 @@ fun ViewerScreen(
             ) {
                 Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (req.trash) {
-                        BarButton(Icons.Outlined.Restore, R.string.restore) { launchSender(MediaActions.trash(ctx, listOf(cur), false)) }
-                        BarButton(Icons.Outlined.DeleteForever, R.string.delete_forever) { launchSender(MediaActions.deleteForever(ctx, listOf(cur))) }
+                        BarButton(Icons.Outlined.Restore, R.string.restore) { launchRemoving(MediaActions.trash(ctx, listOf(cur), false)) }
+                        BarButton(Icons.Outlined.DeleteForever, R.string.delete_forever) { launchRemoving(MediaActions.deleteForever(ctx, listOf(cur))) }
                     } else {
                         BarButton(Icons.Outlined.Share, R.string.share) { MediaActions.share(ctx, listOf(cur)) }
                         BarButton(if (cur.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, R.string.favorite) {
                             launchSender(MediaActions.favorite(ctx, listOf(cur), !cur.isFavorite))
                         }
                         if (!cur.isVideo) BarButton(Icons.Outlined.Edit, R.string.edit) { onEdit(cur) }
-                        BarButton(Icons.Outlined.Delete, R.string.delete) { launchSender(MediaActions.trash(ctx, listOf(cur), true)) }
+                        BarButton(Icons.Outlined.Delete, R.string.delete) { launchRemoving(MediaActions.trash(ctx, listOf(cur), true)) }
                                         Box {
                     IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more)) }
                     DropdownMenu(menu, { menu = false }) {

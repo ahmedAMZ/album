@@ -204,18 +204,19 @@ fun VideoPlayerScreen(media: Media, controls: Boolean, onControls: (Boolean) -> 
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
                 // Back button + title come from the viewer's top bar; the video tools sit together in one light pill just below it.
                 Surface(
-                    Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 92.dp),
-                    shape = CircleShape, color = Color.Black.copy(alpha = 0.38f), contentColor = Color.White,
+                    Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 80.dp),
+                    shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                 ) {
-                    Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        IconButton({ takeScreenshot() }) { Icon(Icons.Filled.PhotoCamera, stringResource(R.string.screenshot), tint = Color.White) }
-                        IconButton({
+                    Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        ToolButton({ takeScreenshot() }) { Icon(Icons.Filled.PhotoCamera, stringResource(R.string.screenshot), Modifier.size(20.dp)) }
+                        ToolButton({
                             landscape = !landscape
                             activity?.requestedOrientation =
                                 if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                        }) { Icon(Icons.Filled.ScreenRotation, stringResource(R.string.rotate), tint = Color.White) }
+                        }) { Icon(Icons.Filled.ScreenRotation, stringResource(R.string.rotate), Modifier.size(20.dp)) }
                         Box {
-                            IconButton({ speedMenu = true }) { Icon(Icons.Filled.Speed, stringResource(R.string.playback_speed), tint = Color.White) }
+                            ToolButton({ speedMenu = true }) { Icon(Icons.Filled.Speed, stringResource(R.string.playback_speed), Modifier.size(20.dp)) }
                             DropdownMenu(speedMenu, { speedMenu = false }) {
                                 listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { sp ->
                                     DropdownMenuItem(
@@ -225,7 +226,7 @@ fun VideoPlayerScreen(media: Media, controls: Boolean, onControls: (Boolean) -> 
                                 }
                             }
                         }
-                        IconButton({ locked = true; onControls(false) }) { Icon(Icons.Filled.Lock, stringResource(R.string.lock), tint = Color.White) }
+                        ToolButton({ locked = true; onControls(false) }) { Icon(Icons.Filled.Lock, stringResource(R.string.lock), Modifier.size(20.dp)) }
                     }
                 }
 
@@ -274,4 +275,10 @@ fun VideoPlayerScreen(media: Media, controls: Boolean, onControls: (Boolean) -> 
             }
         }
     }
+}
+
+/** Compact 40dp icon button used by the player's tool pill. */
+@Composable
+private fun ToolButton(onClick: () -> Unit, content: @Composable () -> Unit) {
+    IconButton(onClick, Modifier.size(40.dp)) { content() }
 }
