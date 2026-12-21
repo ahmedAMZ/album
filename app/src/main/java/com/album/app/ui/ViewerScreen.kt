@@ -51,7 +51,9 @@ import com.album.app.R
 import com.album.app.data.FileOps
 import com.album.app.data.Media
 import com.album.app.data.MediaActions
+import com.album.app.util.ImageVersion
 import com.album.app.util.ThumbKey
+import com.album.app.util.thumbCacheKey
 import com.album.app.util.formatDuration
 import com.album.app.util.rememberIntentSenderLauncher
 import androidx.compose.ui.platform.LocalView
@@ -135,6 +137,7 @@ fun ViewerScreen(
                     } else {
                         val ok = FileOps.rotateImage(ctx, m, deg)
                         if (ok) {
+                            ImageVersion.bump(m.id)        // thumbnails + full image of this picture reload from the new file
                             ctx.imageLoader.memoryCache?.clear()
                             ctx.imageLoader.diskCache?.clear()
                             vm.refresh()
@@ -154,7 +157,7 @@ fun ViewerScreen(
             ) {
                 IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Color.White) }
                 Text(
-                    cur.name, Modifier.weight(1f).padding(end = if (cur.isVideo) 144.dp else 0.dp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    cur.name, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
@@ -286,6 +289,8 @@ private fun ViewerPage(
     var dragY by remember { mutableFloatStateOf(0f) }
     var zoomJob by remember { mutableStateOf<Job?>(null) }
     var ver by remember { mutableIntStateOf(0) }
+    var resetOnLoad by remember { mutableStateOf(false) }   // keep the rotated look until the re-saved picture has loaded
+    val imgVer = ImageVersion.of(m.id)
 
     fun clampOffset(o: Offset, s: Float): Offset {
         val mx = size.width * (s - 1f).coerceAtLeast(0f) / 2f
@@ -366,7 +371,7 @@ private fun ViewerPage(
                                     zoomJob?.join()
                                     val deg = ((snapped.toInt() % 360) + 360) % 360
                                     if (deg == 0) rotation = 0f
-                                    else if (onRotated(deg)) { rotation = 0f; ver++ }
+                                    else if (onRotated(deg)) { resetOnLoad = true; ver++ }
                                 }
                             }
                         } else {
@@ -406,15 +411,19 @@ private fun ViewerPage(
         } else {
             // While the open animation runs only the (already cached) thumbnail is shown - decoding a 2048px bitmap
             // in the middle of the animation is what made it stutter. The sharp version loads once it has settled.
-            val thumbReq = remember(m.uri) {
-                ImageRequest.Builder(ctx).data(ThumbKey(m.uri, 256)).size(256).crossfade(false).build()
+            val thumbReq = remember(m.uri, imgVer) {
+                ImageRequest.Builder(ctx).data(ThumbKey(m.uri, 256, imgVer)).size(256).crossfade(false).build()
             }
-            val fullReq = remember(m.uri, ver) {
+            // ImageRequest.equals() ignores nothing: without a changing key/parameter an identical request would never reload.
+            val fullReq = remember(m.uri, ver, imgVer) {
                 ImageRequest.Builder(ctx).data(m.uri).size(2048)
-                    .placeholderMemoryCacheKey("thumb:${m.uri}:256").crossfade(false).build()
+                    .memoryCacheKey("full:${m.uri}:$imgVer:$ver").setParameter("v", imgVer * 1000 + ver)
+                    .placeholderMemoryCacheKey(thumbCacheKey(m.uri, 256, imgVer)).crossfade(false).build()
             }
             AsyncImage(
                 model = if (settled) fullReq else thumbReq, contentDescription = m.name, contentScale = ContentScale.Fit,
+                onSuccess = { if (resetOnLoad) { rotation = 0f; resetOnLoad = false } },
+                onError = { if (resetOnLoad) { rotation = 0f; resetOnLoad = false } },
                 modifier = Modifier
                     .offset { IntOffset(0, (dragY * 0.6f).roundToInt()) }
                     .fillMaxSize()

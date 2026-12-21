@@ -53,7 +53,7 @@ class MainState(
 }
 
 /** Opening / closing time of the viewer. */
-const val VIEWER_ANIM_MS = 320
+const val VIEWER_ANIM_MS = 224
 
 /** Material "emphasized decelerate" curve: quick start, very soft landing. */
 val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
@@ -140,7 +140,7 @@ fun AlbumRoot(vm: MainViewModel) {
             dragOffset = drag
             registry.hiddenKey = "${req.origin}-$id"
             heroOn = true
-            progress.animateTo(0f, tween(VIEWER_ANIM_MS - 40, easing = EmphasizedEasing))
+            progress.animateTo(0f, tween(VIEWER_ANIM_MS * 7 / 8, easing = EmphasizedEasing))
             viewer = null
             heroOn = false
             registry.hiddenKey = null

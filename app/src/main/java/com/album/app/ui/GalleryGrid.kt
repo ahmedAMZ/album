@@ -55,9 +55,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.album.app.data.Media
+import com.album.app.util.ImageVersion
 import com.album.app.util.ThumbKey
 import com.album.app.util.formatDuration
 import kotlinx.coroutines.launch
@@ -95,7 +97,8 @@ fun LargeTitle(title: String, subtitle: String?, modifier: Modifier = Modifier) 
 @Composable
 fun Thumb(m: Media, px: Int, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop) {
     val ctx = LocalContext.current
-    val req = remember(m.uri, px) { ImageRequest.Builder(ctx).data(ThumbKey(m.uri, px)).size(px).build() }
+    val v = ImageVersion.of(m.id)
+    val req = remember(m.uri, px, v) { ImageRequest.Builder(ctx).data(ThumbKey(m.uri, px, v)).size(px).build() }
     AsyncImage(model = req, contentDescription = null, modifier = modifier, contentScale = scale)
 }
 
@@ -165,7 +168,7 @@ private fun Modifier.dragSelect(
         val base = selected()
         val selectMode = flat[anchor].id !in base
         fun applyRange(j: Int) {
-            val range = HashSet<Long>()
+            val range = LinkedHashSet<Long>()
             for (k in minOf(anchor, j)..maxOf(anchor, j)) range += flat[k].id
             onSetSelection(if (selectMode) base + range else base - range)
         }
@@ -225,6 +228,8 @@ fun GalleryGrid(
     val selecting = selected.isNotEmpty()
     val haptic = LocalHapticFeedback.current
     val currentSelected by rememberUpdatedState(selected)
+    // 1-based position of every selected item in selection order: shown as a number instead of a tick.
+    val selNumbers = remember(selected) { HashMap<Long, Int>(selected.size * 2).also { m -> selected.forEachIndexed { i, id -> m[id] = i + 1 } } }
     val mediaItems = remember(entries) { entries.mapNotNull { (it as? Entry.Item)?.media } }
     val lazyBase = (if (title != null) 1 else 0) + (if (entries.isEmpty() && emptyText != null) 1 else 0)
 
@@ -390,7 +395,7 @@ fun GalleryGrid(
                 )
                 is Entry.Item -> MediaCell(
                     m = e.media, origin = origin,
-                    selected = e.media.id in selected, selecting = selecting,
+                    selected = e.media.id in selected, number = selNumbers[e.media.id] ?: 0, selecting = selecting,
                     onClick = { onClick(e.media) },
                     cellScale = { cellAnim.value },
                     modifier = if (animateOn) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = pinchPlacement) else Modifier,
@@ -501,7 +506,7 @@ private fun BoxScope.FastScroller(state: LazyGridState, padding: PaddingValues, 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MediaCell(
-    m: Media, origin: String, selected: Boolean, selecting: Boolean,
+    m: Media, origin: String, selected: Boolean, number: Int, selecting: Boolean,
     onClick: () -> Unit, cellScale: () -> Float, modifier: Modifier,
 ) {
     val pad by animateDpAsState(if (selected) 12.dp else 0.dp, label = "selPad")
@@ -543,11 +548,20 @@ private fun MediaCell(
             Icon(Icons.Filled.Favorite, null, Modifier.align(Alignment.BottomEnd).padding(6.dp).size(14.dp), tint = Color.White)
         }
         if (selecting) {
-            Icon(
-                if (selected) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked, null,
-                Modifier.align(Alignment.TopStart).padding(6.dp).size(22.dp),
-                tint = if (selected) MaterialTheme.colorScheme.primary else Color.White,
-            )
+            if (selected) {
+                Box(
+                    Modifier.align(Alignment.TopStart).padding(6.dp).size(24.dp)
+                        .clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        number.toString(), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold,
+                        fontSize = if (number > 99) 9.sp else if (number > 9) 11.sp else 13.sp, maxLines = 1,
+                    )
+                }
+            } else {
+                Icon(Icons.Outlined.RadioButtonUnchecked, null, Modifier.align(Alignment.TopStart).padding(6.dp).size(22.dp), tint = Color.White)
+            }
         }
     }
 }

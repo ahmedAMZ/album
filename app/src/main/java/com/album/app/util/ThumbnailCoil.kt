@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.util.Size
+import androidx.compose.runtime.mutableStateMapOf
 import coil.ImageLoader
 import coil.decode.DataSource
 import coil.fetch.DrawableResult
@@ -18,10 +19,22 @@ import kotlinx.coroutines.withContext
  * Thumbnails come from ContentResolver.loadThumbnail(), which uses Android's own persistent
  * thumbnail cache. That is what lets the background worker pre-build thumbnails while the app is closed.
  */
-data class ThumbKey(val uri: Uri, val px: Int)
+data class ThumbKey(val uri: Uri, val px: Int, val v: Int = 0)
+
+/**
+ * Bumped whenever a picture's pixels change on disk (e.g. after a gesture rotation) so that every cached
+ * thumbnail / full-size bitmap of it is dropped and reloaded - without it Coil keeps showing the old picture.
+ */
+object ImageVersion {
+    private val map = mutableStateMapOf<Long, Int>()
+    fun of(id: Long): Int = map[id] ?: 0
+    fun bump(id: Long) { map[id] = (map[id] ?: 0) + 1 }
+}
+
+fun thumbCacheKey(uri: Uri, px: Int, v: Int): String = if (v == 0) "thumb:$uri:$px" else "thumb:$uri:$px:$v"
 
 class ThumbKeyer : Keyer<ThumbKey> {
-    override fun key(data: ThumbKey, options: Options): String = "thumb:${data.uri}:${data.px}"
+    override fun key(data: ThumbKey, options: Options): String = thumbCacheKey(data.uri, data.px, data.v)
 }
 
 class ThumbFetcher(private val ctx: Context, private val data: ThumbKey) : Fetcher {
@@ -35,7 +48,7 @@ class ThumbFetcher(private val ctx: Context, private val data: ThumbKey) : Fetch
     }
 
     private fun isFlippedImage(): Boolean {
-        flipCache[data.uri]?.let { return it }
+        if (data.v == 0) flipCache[data.uri]?.let { return it }
         val isImage = ctx.contentResolver.getType(data.uri)?.startsWith("image/") == true
         val flipped = isImage && ExifUtil.isFlipped(ExifUtil.orientation(ctx, data.uri))
         flipCache[data.uri] = flipped

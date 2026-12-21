@@ -202,24 +202,30 @@ fun VideoPlayerScreen(media: Media, controls: Boolean, onControls: (Boolean) -> 
 
         AnimatedVisibility(controls && !locked, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
-                // Back button + title come from the viewer's own top bar; only the video tools live here.
-                Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ takeScreenshot() }) { Icon(Icons.Filled.PhotoCamera, stringResource(R.string.screenshot), tint = Color.White) }
-                    IconButton({
-                        landscape = !landscape
-                        activity?.requestedOrientation =
-                            if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                    }) { Icon(Icons.Filled.ScreenRotation, stringResource(R.string.rotate), tint = Color.White) }
-                    Box {
-                        IconButton({ speedMenu = true }) { Icon(Icons.Filled.Speed, stringResource(R.string.playback_speed), tint = Color.White) }
-                        DropdownMenu(speedMenu, { speedMenu = false }) {
-                            listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { s ->
-                                DropdownMenuItem(
-                                    text = { Text("${s}x") },
-                                    onClick = { player.setPlaybackSpeed(s); speedMenu = false },
-                                )
+                // Back button + title come from the viewer's top bar; the video tools sit together in one light pill just below it.
+                Surface(
+                    Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 92.dp),
+                    shape = CircleShape, color = Color.Black.copy(alpha = 0.38f), contentColor = Color.White,
+                ) {
+                    Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        IconButton({ takeScreenshot() }) { Icon(Icons.Filled.PhotoCamera, stringResource(R.string.screenshot), tint = Color.White) }
+                        IconButton({
+                            landscape = !landscape
+                            activity?.requestedOrientation =
+                                if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                        }) { Icon(Icons.Filled.ScreenRotation, stringResource(R.string.rotate), tint = Color.White) }
+                        Box {
+                            IconButton({ speedMenu = true }) { Icon(Icons.Filled.Speed, stringResource(R.string.playback_speed), tint = Color.White) }
+                            DropdownMenu(speedMenu, { speedMenu = false }) {
+                                listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { sp ->
+                                    DropdownMenuItem(
+                                        text = { Text("${sp}x") },
+                                        onClick = { player.setPlaybackSpeed(sp); speedMenu = false },
+                                    )
+                                }
                             }
                         }
+                        IconButton({ locked = true; onControls(false) }) { Icon(Icons.Filled.Lock, stringResource(R.string.lock), tint = Color.White) }
                     }
                 }
 
@@ -247,7 +253,6 @@ fun VideoPlayerScreen(media: Media, controls: Boolean, onControls: (Boolean) -> 
                         Text(formatDuration((scrub ?: pos.toFloat()).toLong()), color = Color.White, style = MaterialTheme.typography.labelLarge)
                         Spacer(Modifier.weight(1f))
                         Text(formatDuration(dur), color = Color.White, style = MaterialTheme.typography.labelLarge)
-                        IconButton({ locked = true; onControls(false) }) { Icon(Icons.Filled.Lock, stringResource(R.string.lock), tint = Color.White) }
                     }
                 }
             }
