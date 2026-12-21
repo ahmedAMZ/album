@@ -151,9 +151,10 @@ private fun Modifier.dragSelect(
         val flat = items()
         val index = HashMap<Long, Int>(flat.size).also { m -> flat.forEachIndexed { i, x -> m[x.id] = i } }
         fun hit(pos: Offset): Int? {
+            val shift = -state.layoutInfo.viewportStartOffset
             val info = state.layoutInfo.visibleItemsInfo.firstOrNull {
                 pos.x >= it.offset.x && pos.x < it.offset.x + it.size.width &&
-                    pos.y >= it.offset.y && pos.y < it.offset.y + it.size.height
+                    pos.y >= it.offset.y + shift && pos.y < it.offset.y + shift + it.size.height
             } ?: return null
             val key = info.key as? String ?: return null
             if (!key.startsWith("m-")) return null
@@ -235,9 +236,11 @@ fun GalleryGrid(
     DisposableEffect(registry, origin, state) {
         val lookup: (Long) -> Rect? = { id ->
             val key = "m-$id"
+            val shift = -state.layoutInfo.viewportStartOffset      // = top content padding
             state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.let { i ->
                 val o = originPos.value
-                Rect(o.x + i.offset.x, o.y + i.offset.y, o.x + i.offset.x + i.size.width, o.y + i.offset.y + i.size.height)
+                val top = o.y + shift + i.offset.y
+                Rect(o.x + i.offset.x, top, o.x + i.offset.x + i.size.width, top + i.size.height)
             }
         }
         val scroller: suspend (Long) -> Unit = { id ->
@@ -275,18 +278,20 @@ fun GalleryGrid(
 
     fun findAnchor(): Pair<Int, Float>? {
         val p = pivot
+        val shift = -state.layoutInfo.viewportStartOffset
         var best: androidx.compose.foundation.lazy.grid.LazyGridItemInfo? = null
         var bestD = Float.MAX_VALUE
         for (i in state.layoutInfo.visibleItemsInfo) {
             val k = i.key
             if (k !is String || !k.startsWith("m-")) continue
+            val top = i.offset.y + shift
             val dx = maxOf(i.offset.x - p.x, 0f, p.x - (i.offset.x + i.size.width))
-            val dy = maxOf(i.offset.y - p.y, 0f, p.y - (i.offset.y + i.size.height))
+            val dy = maxOf(top - p.y, 0f, p.y - (top + i.size.height))
             val d = dx * dx + dy * dy
             if (d < bestD) { bestD = d; best = i }
         }
         val b = best ?: return null
-        return b.index to ((p.y - b.offset.y) / b.size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+        return b.index to ((p.y - (b.offset.y + shift)) / b.size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
     }
 
     fun commit(newCols: Int) {
