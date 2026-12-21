@@ -2,6 +2,7 @@ package com.album.app.ui
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
@@ -38,7 +39,7 @@ class MainState(
 val LocalSharedScope = compositionLocalOf<SharedTransitionScope?> { null }
 val LocalAnimScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
 
-const val VIEWER_ANIM_MS = 200
+const val VIEWER_ANIM_MS = 160
 
 /**
  * Marks a view as shared between the grid thumbnail and the viewer image.
@@ -56,7 +57,7 @@ fun Modifier.sharedMedia(key: String): Modifier {
             animatedVisibilityScope = a,
             enter = fadeIn(tween(VIEWER_ANIM_MS)),
             exit = fadeOut(tween(VIEWER_ANIM_MS)),
-            boundsTransform = { _, _ -> tween(durationMillis = VIEWER_ANIM_MS, easing = FastOutSlowInEasing) },
+            boundsTransform = { _, _ -> spring(dampingRatio = 0.95f, stiffness = 650f) },
             zIndexInOverlay = 1f,
         )
     }

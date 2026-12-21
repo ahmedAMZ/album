@@ -142,4 +142,5 @@
     <string name="empty_trash">Empty trash</string>
     <string name="empty_trash_body">Permanently delete all %1$d items in the trash? This cannot be undone.</string>
     <string name="trash_subtitle">%1$d items · deleted automatically after 30 days</string>
+    <string name="no_editor">Could not open that app</string>
 </resources>

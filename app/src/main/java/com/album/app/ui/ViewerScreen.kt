@@ -402,7 +402,7 @@ private fun ViewerPage(
         } else {
             val req = remember(m.uri, ver) {
                 ImageRequest.Builder(ctx).data(m.uri).size(2048)
-                    .placeholderMemoryCacheKey("thumb:${m.uri}:256").crossfade(true).build()
+                    .placeholderMemoryCacheKey("thumb:${m.uri}:256").crossfade(false).build()
             }
             AsyncImage(
                 model = req, contentDescription = m.name, contentScale = ContentScale.Fit,

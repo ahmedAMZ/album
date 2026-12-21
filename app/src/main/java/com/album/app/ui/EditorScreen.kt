@@ -1,6 +1,14 @@
 package com.album.app.ui
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.core.graphics.drawable.toBitmap
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -61,6 +69,26 @@ private val palette = listOf(
     Color.White, Color.Black, Color(0xFFF44336), Color(0xFFFF9800), Color(0xFFFFEB3B),
     Color(0xFF4CAF50), Color(0xFF2196F3), Color(0xFF9C27B0), Color(0xFFE91E63),
 )
+
+private class ExtEditor(val label: String, val icon: ImageBitmap?, val pkg: String, val cls: String)
+
+/** Apps on the phone that can edit this image (ACTION_EDIT), excluding Album itself. */
+private fun queryEditors(ctx: Context, m: Media): List<ExtEditor> {
+    val pm = ctx.packageManager
+    val i = Intent(Intent.ACTION_EDIT).setDataAndType(m.uri, "image/*")
+    return try {
+        @Suppress("DEPRECATION")
+        pm.queryIntentActivities(i, 0)
+            .filter { it.activityInfo.packageName != ctx.packageName }
+            .distinctBy { it.activityInfo.packageName }
+            .map { r ->
+                val icon = try { r.loadIcon(pm).toBitmap(96, 96).asImageBitmap() } catch (_: Throwable) { null }
+                ExtEditor(r.loadLabel(pm).toString(), icon, r.activityInfo.packageName, r.activityInfo.name)
+            }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
 
 private fun presetLabel(p: FilterPreset) = when (p) {
     FilterPreset.NONE -> R.string.filter_none
@@ -288,9 +316,40 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
         Column(Modifier.fillMaxWidth().background(Color(0xFF1C1C1E)).navigationBarsPadding()) {
             Box(Modifier.fillMaxWidth().heightIn(min = 120.dp).padding(horizontal = 16.dp, vertical = 10.dp)) {
                 when (tool) {
-                    EditTool.FILTER -> Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterPreset.entries.forEach { p ->
-                            FilterChip(preset == p, { preset = p }, { Text(stringResource(presetLabel(p))) })
+                    EditTool.FILTER -> {
+                        // Every filter is previewed on the CURRENT photo.
+                        val src = base
+                        val thumb = remember(src) {
+                            src?.let {
+                                val k = 180f / maxOf(it.width, it.height)
+                                Bitmap.createScaledBitmap(
+                                    it, (it.width * k).roundToInt().coerceAtLeast(1), (it.height * k).roundToInt().coerceAtLeast(1), true,
+                                ).asImageBitmap()
+                            }
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            FilterPreset.entries.forEach { p ->
+                                val sel = preset == p
+                                val shape = RoundedCornerShape(12.dp)
+                                Column(Modifier.clickable { preset = p }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box(
+                                        Modifier.size(76.dp).clip(shape)
+                                            .then(if (sel) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
+                                    ) {
+                                        if (thumb != null) {
+                                            Image(
+                                                thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                                                colorFilter = ColorFilter.colorMatrix(ColorMatrix(colorMatrixFor(p, Adjustments()))),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        stringResource(presetLabel(p)), Modifier.padding(top = 4.dp),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (sel) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.8f),
+                                    )
+                                }
+                            }
                         }
                     }
                     EditTool.ADJUST -> Column {
@@ -373,7 +432,11 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            val editors = remember(media.id) { queryEditors(ctx, media) }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 6.dp, start = 6.dp, end = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
                 EditTool.entries.forEach { t ->
                     val sel = t == tool
                     Column(
@@ -385,6 +448,27 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                             stringResource(t.label), style = MaterialTheme.typography.labelSmall,
                             color = if (sel) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.75f),
                         )
+                    }
+                }
+                // Other photo-editing apps installed on the phone, right next to the built-in tools.
+                if (editors.isNotEmpty()) {
+                    Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(36.dp).background(Color.White.copy(alpha = 0.25f)))
+                    editors.forEach { e ->
+                        Column(
+                            Modifier.clickable {
+                                val i = Intent(Intent.ACTION_EDIT).setDataAndType(media.uri, "image/*")
+                                    .setClassName(e.pkg, e.cls)
+                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                                try { ctx.startActivity(i) } catch (_: Exception) {
+                                    Toast.makeText(ctx, R.string.no_editor, Toast.LENGTH_SHORT).show()
+                                }
+                            }.padding(horizontal = 10.dp, vertical = 6.dp).widthIn(max = 72.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            if (e.icon != null) Image(e.icon, e.label, Modifier.size(28.dp))
+                            else Icon(Icons.Outlined.Edit, null)
+                            Text(e.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, color = Color.White.copy(alpha = 0.75f))
+                        }
                     }
                 }
             }

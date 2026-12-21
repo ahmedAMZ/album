@@ -142,4 +142,5 @@
     <string name="empty_trash">إفراغ السلة</string>
     <string name="empty_trash_body">حذف كل العناصر (%1$d) في السلة نهائيًا؟ لا يمكن التراجع.</string>
     <string name="trash_subtitle">%1$d عنصر · تُحذف تلقائيًا بعد 30 يومًا</string>
+    <string name="no_editor">تعذّر فتح هذا التطبيق</string>
 </resources>

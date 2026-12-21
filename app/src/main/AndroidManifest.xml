@@ -8,6 +8,14 @@
     <!-- Lets the app move/copy photos and videos to ANY folder (internal storage and memory card). -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
+    <!-- Lets the editor list the photo-editing apps installed on the phone (Android 11+ package visibility). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.EDIT" />
+            <data android:mimeType="image/*" />
+        </intent>
+    </queries>
+
     <application
         android:name=".AlbumApp"
         android:allowBackup="true"
