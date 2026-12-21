@@ -337,14 +337,16 @@ private fun BoxScope.FastScroller(state: LazyGridState, padding: PaddingValues, 
                 Modifier.offset { IntOffset(0, (f * range).roundToInt()) }.height(64.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                androidx.compose.material3.Surface(
-                    shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer, shadowElevation = 4.dp,
-                ) {
-                    Text(
-                        label(idx), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                    )
+                AnimatedVisibility(dragging, enter = fadeIn(), exit = fadeOut()) {
+                    androidx.compose.material3.Surface(
+                        shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer, shadowElevation = 4.dp,
+                    ) {
+                        Text(
+                            label(idx), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        )
+                    }
                 }
                 Box(
                     Modifier.width(40.dp).fillMaxHeight().pointerInput(Unit) {

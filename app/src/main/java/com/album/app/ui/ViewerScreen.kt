@@ -80,8 +80,6 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onE
     val cur = items[pager.currentPage.coerceIn(0, items.lastIndex)]
     val launchSender = rememberIntentSenderLauncher { vm.refresh() }
     val scope = rememberCoroutineScope()
-    val prefs = remember { ctx.getSharedPreferences("app", Context.MODE_PRIVATE) }
-    var rotateOn by remember { mutableStateOf(prefs.getBoolean("rotate_gestures", true)) }
     var menu by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf<Media?>(null) }   // video playing INSIDE the viewer
     var renaming by remember { mutableStateOf(false) }
@@ -104,8 +102,8 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onE
             val m = items[i]
             ViewerPage(
                 m = m, sharedKey = "${req.origin}-${m.id}",
-                onTap = { chrome = !chrome }, onPlay = { playing = m },
-                onSwipeUp = { info = true }, onDismiss = onClose, rotateEnabled = rotateOn,
+                onTap = { chrome = !chrome }, onPlay = { playing = m; chrome = true },
+                onSwipeUp = { info = true }, onDismiss = onClose, rotateEnabled = true,   // two-finger rotation is always on and auto-saved
                 onRotated = { deg ->
                     if (!FileOps.hasAccess()) {
                         Toast.makeText(ctx, ctx.getString(R.string.access_body), Toast.LENGTH_LONG).show()
@@ -124,7 +122,12 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onE
             )
         }
 
-        AnimatedVisibility(chrome && playing == null, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
+        // Video playing inside the viewer: its tools + seek bar are drawn UNDER the viewer's top bar / floating bar.
+        AnimatedVisibility(visible = playing != null, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
+            playing?.let { VideoPlayerScreen(it, chrome, { v -> chrome = v }) { playing = null } }
+        }
+
+        AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
             Row(
                 Modifier.fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent)))
@@ -133,14 +136,14 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onE
             ) {
                 IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Color.White) }
                 Text(
-                    cur.name, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    cur.name, Modifier.weight(1f).padding(end = if (playing != null) 144.dp else 0.dp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
         }
 
         AnimatedVisibility(
-            chrome && playing == null, Modifier.align(Alignment.BottomCenter),
+            chrome, Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
         ) {
             Surface(
@@ -194,24 +197,12 @@ fun ViewerScreen(vm: MainViewModel, req: ViewerRequest, onClose: () -> Unit, onE
                                 try { ctx.startActivity(Intent(Intent.ACTION_VIEW, g)) } catch (_: Exception) {}
                             } else Toast.makeText(ctx, R.string.no_location, Toast.LENGTH_SHORT).show()
                         })
-                        if (!cur.isVideo) {
-                            DropdownMenuItem(
-                                { Text(stringResource(R.string.rotate_gestures)) },
-                                { rotateOn = !rotateOn; prefs.edit().putBoolean("rotate_gestures", rotateOn).apply() },
-                                trailingIcon = { Switch(rotateOn, null) },
-                            )
-                        }
                     }
                 }
                     }
                 }
             }
         }
-    }
-
-    // The video player lives inside the viewer: same window, no separate screen pops up on top.
-    AnimatedVisibility(visible = playing != null, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
-        playing?.let { VideoPlayerScreen(it) { playing = null } }
     }
 
     if (info) InfoSheet(cur) { info = false }

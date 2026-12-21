@@ -56,7 +56,7 @@ import kotlin.math.roundToInt
 private data class Hud(val icon: ImageVector?, val text: String)
 
 @Composable
-fun VideoPlayerScreen(media: Media, onClose: () -> Unit) {
+fun VideoPlayerScreen(media: Media, controls: Boolean, onControls: (Boolean) -> Unit, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val activity = remember { ctx.findActivity() }
     val view = LocalView.current
@@ -77,7 +77,6 @@ fun VideoPlayerScreen(media: Media, onClose: () -> Unit) {
     var playing by remember { mutableStateOf(true) }
     var pos by remember { mutableLongStateOf(0L) }
     var dur by remember { mutableLongStateOf(media.durationMs.coerceAtLeast(1L)) }
-    var controls by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
     var landscape by remember { mutableStateOf(false) }
     var hud by remember { mutableStateOf<Hud?>(null) }
@@ -102,11 +101,7 @@ fun VideoPlayerScreen(media: Media, onClose: () -> Unit) {
 
     DisposableEffect(Unit) {
         val w = activity?.window
-        val c = w?.let { WindowCompat.getInsetsController(it, view) }
-        c?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        c?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
-            c?.show(WindowInsetsCompat.Type.systemBars())
             w?.let { win -> win.attributes = win.attributes.also { it.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } }
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
@@ -114,7 +109,7 @@ fun VideoPlayerScreen(media: Media, onClose: () -> Unit) {
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
     LaunchedEffect(player) { while (true) { pos = player.currentPosition; delay(250) } }
-    LaunchedEffect(controls, playing, scrub) { if (controls && playing && scrub == null) { delay(3500); controls = false } }
+    LaunchedEffect(controls, playing, scrub) { if (controls && playing && scrub == null) { delay(3500); onControls(false) } }
     LaunchedEffect(hud) { if (hud != null) { delay(900); hud = null } }
     BackHandler { if (!locked) onClose() }
 
@@ -150,7 +145,7 @@ fun VideoPlayerScreen(media: Media, onClose: () -> Unit) {
         Modifier.fillMaxSize().background(Color.Black)
             .pointerInput(locked) {
                 detectTapGestures(
-                    onTap = { controls = !controls },
+                    onTap = { onControls(!controls) },
                     onDoubleTap = { o ->
                         if (!locked) {
                             val back = o.x < size.width / 2
@@ -206,9 +201,8 @@ fun VideoPlayerScreen(media: Media, onClose: () -> Unit) {
 
         AnimatedVisibility(controls && !locked, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
-                Row(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Color.White) }
-                    Text(media.name, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                // Back button + title come from the viewer's own top bar; only the video tools live here.
+                Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ takeScreenshot() }) { Icon(Icons.Filled.PhotoCamera, stringResource(R.string.screenshot), tint = Color.White) }
                     IconButton({
                         landscape = !landscape
@@ -240,7 +234,8 @@ fun VideoPlayerScreen(media: Media, onClose: () -> Unit) {
                     }
                 }
 
-                Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
+                // Sits right ABOVE the viewer's floating button bar.
+                Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 76.dp)) {
                     Slider(
                         value = (scrub ?: pos.toFloat()).coerceIn(0f, dur.toFloat()),
                         onValueChange = { scrub = it },
@@ -251,7 +246,7 @@ fun VideoPlayerScreen(media: Media, onClose: () -> Unit) {
                         Text(formatDuration((scrub ?: pos.toFloat()).toLong()), color = Color.White, style = MaterialTheme.typography.labelLarge)
                         Spacer(Modifier.weight(1f))
                         Text(formatDuration(dur), color = Color.White, style = MaterialTheme.typography.labelLarge)
-                        IconButton({ locked = true; controls = false }) { Icon(Icons.Filled.Lock, stringResource(R.string.lock), tint = Color.White) }
+                        IconButton({ locked = true; onControls(false) }) { Icon(Icons.Filled.Lock, stringResource(R.string.lock), tint = Color.White) }
                     }
                 }
             }
