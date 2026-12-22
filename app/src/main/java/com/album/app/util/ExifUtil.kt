@@ -26,7 +26,7 @@ object ExifUtil {
         o == ExifInterface.ORIENTATION_TRANSPOSE || o == ExifInterface.ORIENTATION_TRANSVERSE
 
     /** Applies rotation AND mirroring for the given EXIF orientation. */
-    fun apply(src: Bitmap, o: Int): Bitmap {
+    fun apply(src: Bitmap, o: Int, mirror: Boolean = false): Bitmap {
         val m = Matrix()
         when (o) {
             ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
@@ -36,8 +36,9 @@ object ExifUtil {
             ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
             ExifInterface.ORIENTATION_TRANSVERSE -> { m.postScale(-1f, 1f); m.postRotate(90f) }
             ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
-            else -> return src
+            else -> if (!mirror) return src
         }
+        if (mirror) m.postScale(-1f, 1f)          // extra left-right mirroring on top of the EXIF orientation
         return Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, false)   // pure flip/rotation: no filtering needed
     }
 
@@ -45,9 +46,9 @@ object ExifUtil {
     fun decodeOriented(ctx: Context, uri: Uri, maxSide: Int): Bitmap? = decodeWith(ctx, uri, maxSide, orientation(ctx, uri))
 
     /** Decodes the raw pixels (no EXIF applied) down to about [maxSide], then applies EXIF orientation [o]. */
-    fun decodeWith(ctx: Context, uri: Uri, maxSide: Int, o: Int, relaxed: Boolean = false): Bitmap? {
+    fun decodeWith(ctx: Context, uri: Uri, maxSide: Int, o: Int, relaxed: Boolean = false, mirror: Boolean = false): Bitmap? {
         val bmp = decodeRaw(ctx, uri, maxSide, relaxed) ?: return null
-        val out = apply(bmp, o)
+        val out = apply(bmp, o, mirror)
         if (out !== bmp) bmp.recycle()
         return out
     }
@@ -81,10 +82,81 @@ object ExifUtil {
         return bmp
     }
 
+    // ---- "show it the way the grid thumbnail shows it" ------------------------------------------------------
+    // Some camera apps ("mirror front camera") leave the pixels un-mirrored and the EXIF orientation at "normal",
+    // while the thumbnail the system makes is mirrored. So the viewer compares the picture with that thumbnail and
+    // mirrors it when that is what makes them look alike. Rotation is never touched, only the mirroring is decided.
+
+    private const val SIG = 24
+
+    private fun signature(src: Bitmap): FloatArray {
+        var b = src
+        if (b.config == Bitmap.Config.HARDWARE) b = b.copy(Bitmap.Config.ARGB_8888, false)
+        val s = Bitmap.createScaledBitmap(b, SIG, SIG, true)
+        val px = IntArray(SIG * SIG)
+        s.getPixels(px, 0, SIG, 0, 0, SIG, SIG)
+        return FloatArray(px.size) { i ->
+            val c = px[i]
+            0.299f * ((c shr 16) and 0xFF) + 0.587f * ((c shr 8) and 0xFF) + 0.114f * (c and 0xFF)
+        }
+    }
+
+    private fun diff(a: FloatArray, b: FloatArray): Float {
+        var d = 0f
+        for (i in a.indices) d += kotlin.math.abs(a[i] - b[i])
+        return d / a.size
+    }
+
+    private fun pickMirror(ctx: Context, uri: Uri, declared: Int, reference: Bitmap?): Boolean {
+        if (reference == null) return false
+        return try {
+            val small = decodeRaw(ctx, uri, 96) ?: return false
+            val ref = signature(reference)
+            val dPlain = diff(signature(apply(small, declared)), ref)
+            val dMirror = diff(signature(apply(small, declared, mirror = true)), ref)
+            dMirror * 1.2f + 2f < dPlain
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    // The decision is made once per file (it costs a thumbnail lookup) and remembered, also across app restarts.
+    private val choice = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    private fun choiceKey(ctx: Context, uri: Uri): String {
+        val len = try {
+            ctx.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
+        } catch (_: Throwable) {
+            -1L
+        }
+        return "$uri|$len"
+    }
+
+    private fun choicePrefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("mirror_choice", Context.MODE_PRIVATE)
+
+    /** True when this picture has to be shown mirrored to look like its thumbnail. Cheap after the first call. */
+    fun needsMirror(ctx: Context, uri: Uri): Boolean {
+        val key = choiceKey(ctx, uri)
+        choice[key]?.let { return it }
+        val prefs = choicePrefs(ctx)
+        if (prefs.contains(key)) return prefs.getBoolean(key, false).also { choice[key] = it }
+        val v = pickMirror(ctx, uri, orientation(ctx, uri), ThumbFetcher.reference(ctx, uri, 128))
+        choice[key] = v
+        prefs.edit().putBoolean(key, v).apply()
+        return v
+    }
+
+    /** After the app itself rewrote the file (pixels baked in) the new file needs no extra mirroring. */
+    fun forgetMirror(ctx: Context, uri: Uri) {
+        val key = choiceKey(ctx, uri)
+        choice[key] = false
+        choicePrefs(ctx).edit().putBoolean(key, false).apply()
+    }
+
     /**
-     * The picture the way the grid thumbnail shows it: the grid thumbnail and the viewer / editor / "save rotation"
-     * all apply the orientation stored in the file (rotation AND mirroring), read once, so they always agree.
+     * The picture exactly as the grid thumbnail shows it: viewer, editor and "save rotation" all decode through here,
+     * so none of them can end up mirrored differently from the thumbnail.
      */
     fun decodeDisplay(ctx: Context, uri: Uri, maxSide: Int): Bitmap? =
-        decodeWith(ctx, uri, maxSide, orientation(ctx, uri), relaxed = maxSide in 1..4096)
+        decodeWith(ctx, uri, maxSide, orientation(ctx, uri), relaxed = maxSide in 1..4096, mirror = needsMirror(ctx, uri))
 }

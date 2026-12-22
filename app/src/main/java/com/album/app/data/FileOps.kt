@@ -151,6 +151,7 @@ object FileOps {
             if (!t.renameTo(file)) return@withContext false
             file.setLastModified(modified)
             scan(ctx, file.path, m.dateTaken)
+            com.album.app.util.ExifUtil.forgetMirror(ctx, m.uri)   // the new file has the mirroring baked in
             true
         } catch (_: Throwable) {
             tmp?.delete()
