@@ -73,7 +73,6 @@ fun VideoPlayerScreen(
     var level by remember { mutableIntStateOf(0) }
     var retry by remember { mutableIntStateOf(0) }
     var resumeAt by remember { mutableLongStateOf(-1L) }
-    var error by remember { mutableStateOf<PlaybackException?>(null) }
     val player = remember(level, retry) {
         PlayerFactory.create(ctx, level).apply {
             setMediaItem(MediaItem.fromUri(media.uri))
@@ -97,22 +96,13 @@ fun VideoPlayerScreen(
         val l = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_READY) { dur = player.duration.coerceAtLeast(1L); error = null }
+                if (state == Player.STATE_READY) { dur = player.duration.coerceAtLeast(1L) }
             }
             override fun onPlayerError(e: PlaybackException) {
-                val decoderProblem = e.errorCode in intArrayOf(
-                    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-                    PlaybackException.ERROR_CODE_DECODING_FAILED,
-                    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
-                    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-                    PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
-                    PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
-                )
-                if (decoderProblem && level == 0) {
+                // No error page is shown. If the hardware decoder fails, quietly retry once with software decoders.
+                if (level == 0) {
                     resumeAt = player.currentPosition
-                    level = 1                      // rebuild with software decoders and continue
-                } else {
-                    error = e
+                    level = 1
                 }
             }
         }
@@ -234,34 +224,6 @@ fun VideoPlayerScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        error?.let {
-            Column(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.75f)).padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-            ) {
-                Text(stringResource(R.string.vp_error_title), style = MaterialTheme.typography.titleLarge, color = Color.White)
-                Spacer(Modifier.height(8.dp))
-                Text(stringResource(R.string.vp_error_hint), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f))
-                Spacer(Modifier.height(20.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton({ error = null; resumeAt = player.currentPosition.coerceAtLeast(0L); retry++ }) { Text(stringResource(R.string.vp_retry)) }
-                    Button({
-                        try {
-                            ctx.startActivity(
-                                android.content.Intent.createChooser(
-                                    android.content.Intent(android.content.Intent.ACTION_VIEW)
-                                        .setDataAndType(media.uri, "video/*")
-                                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                                    null,
-                                ),
-                            )
-                        } catch (_: Exception) {
-                            Toast.makeText(ctx, R.string.no_editor, Toast.LENGTH_SHORT).show()
-                        }
-                    }) { Text(stringResource(R.string.vp_open_external)) }
-                }
-            }
-        }
 
         AnimatedVisibility(controls && !locked, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
