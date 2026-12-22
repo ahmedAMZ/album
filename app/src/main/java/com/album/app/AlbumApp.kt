@@ -6,6 +6,9 @@ import coil.ImageLoaderFactory
 import coil.decode.BitmapFactoryDecoder
 import coil.decode.ExifOrientationPolicy
 import coil.memory.MemoryCache
+import com.album.app.util.FullFetcher
+import com.album.app.util.FullKey
+import com.album.app.util.FullKeyer
 import com.album.app.util.ThumbFetcher
 import com.album.app.util.ThumbKey
 import com.album.app.util.ThumbKeyer
@@ -22,6 +25,8 @@ class AlbumApp : Application(), ImageLoaderFactory {
             add(BitmapFactoryDecoder.Factory(exifOrientationPolicy = ExifOrientationPolicy.RESPECT_ALL))
             add(ThumbKeyer(), ThumbKey::class.java)
             add(ThumbFetcher.Factory(this@AlbumApp), ThumbKey::class.java)
+            add(FullKeyer(), FullKey::class.java)
+            add(FullFetcher.Factory(this@AlbumApp), FullKey::class.java)
         }
         .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
         .crossfade(true)

@@ -33,6 +33,29 @@ object ImageVersion {
 
 fun thumbCacheKey(uri: Uri, px: Int, v: Int): String = if (v == 0) "thumb:$uri:$px" else "thumb:$uri:$px:$v"
 
+/**
+ * The big picture of the media viewer. [v] changes whenever the file is edited so a stale copy is never reused.
+ * It is decoded with [ExifUtil] - the very same code that makes the grid thumbnails - so the viewer can never
+ * disagree with the thumbnail about rotation or mirroring (front-camera "mirror" photos carry only an EXIF flip flag).
+ */
+data class FullKey(val uri: Uri, val px: Int, val v: Int = 0)
+
+class FullKeyer : Keyer<FullKey> {
+    override fun key(data: FullKey, options: Options): String = "full:${data.uri}:${data.px}:${data.v}"
+}
+
+class FullFetcher(private val ctx: Context, private val data: FullKey) : Fetcher {
+    override suspend fun fetch(): FetchResult {
+        val bmp = withContext(Dispatchers.IO) { ExifUtil.decodeOriented(ctx, data.uri, data.px) }
+            ?: throw IllegalStateException("decode failed")
+        return DrawableResult(BitmapDrawable(ctx.resources, bmp), isSampled = true, dataSource = DataSource.DISK)
+    }
+
+    class Factory(private val ctx: Context) : Fetcher.Factory<FullKey> {
+        override fun create(data: FullKey, options: Options, imageLoader: ImageLoader): Fetcher = FullFetcher(ctx, data)
+    }
+}
+
 class ThumbKeyer : Keyer<ThumbKey> {
     override fun key(data: ThumbKey, options: Options): String = thumbCacheKey(data.uri, data.px, data.v)
 }

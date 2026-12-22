@@ -62,6 +62,7 @@ import com.album.app.R
 import com.album.app.data.FileOps
 import com.album.app.data.Media
 import com.album.app.data.MediaActions
+import com.album.app.util.FullKey
 import com.album.app.util.ImageVersion
 import com.album.app.util.ThumbKey
 import com.album.app.util.thumbCacheKey
@@ -447,7 +448,7 @@ private fun ViewerPage(
             }
             // ImageRequest.equals() ignores nothing: without a changing key/parameter an identical request would never reload.
             val fullReq = remember(m.uri, ver, imgVer) {
-                ImageRequest.Builder(ctx).data(m.uri).size(2048)
+                ImageRequest.Builder(ctx).data(FullKey(m.uri, 2048, imgVer * 1000 + ver)).size(2048)
                     .memoryCacheKey("full:${m.uri}:$imgVer:$ver").setParameter("v", imgVer * 1000 + ver)
                     .placeholderMemoryCacheKey(thumbCacheKey(m.uri, 256, imgVer)).crossfade(false).build()
             }
