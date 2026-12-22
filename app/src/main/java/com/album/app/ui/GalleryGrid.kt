@@ -46,7 +46,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.spring
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -71,24 +73,58 @@ private class PinchJobs { var settle: Job? = null; var fade: Job? = null }
 
 const val PINCH_ANIM_MS = 320
 
-/** Ripple: thumbnails nearest to the fingers start moving first, the farthest ones up to this much later. */
-const val RIPPLE_MAX_DELAY = 160
-private const val RIPPLE_TOTAL = PINCH_ANIM_MS + RIPPLE_MAX_DELAY
+/** How long the thumbnails glide to their new places after the grid re-flows to another column count. */
+private const val SETTLE_MS = 240
 
-/** Delay (ms) of one thumbnail = its distance from the pinch point (position in the grid BEFORE the change). */
-private fun rippleDelay(state: LazyGridState, key: Any, pivot: Offset): Int = Snapshot.withoutReadObservation {
-    val info = state.layoutInfo
-    val shift = -info.viewportStartOffset
-    val i = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return@withoutReadObservation 0
-    val cx = i.offset.x + i.size.width / 2f
-    val cy = i.offset.y + shift + i.size.height / 2f
-    (hypot(cx - pivot.x, cy - pivot.y) * 0.35f).toInt().coerceIn(0, RIPPLE_MAX_DELAY)
-}
+/**
+ * Live pinch state. While the fingers move, [live] is the size factor of every thumbnail (1 = as laid out) around
+ * the pinch point [pivot]. When the grid re-flows to another column count the thumbnails would jump, so each one
+ * remembers where it was ([from], on screen) and glides from there to its new place ([settle] goes 0 -> 1),
+ * while [live] keeps following the fingers.
+ */
+@Stable
+private class PinchFx {
+    var live by mutableFloatStateOf(1f)
+    var pivot by mutableStateOf(Offset.Zero)
+    var newCellW by mutableFloatStateOf(0f)
+    val settle = Animatable(1f)
+    var from: Map<Any, FloatArray> = emptyMap()
 
-/** Size factor of a thumbnail during the ripple: starts at [from] (its old look), eases to 1 after its own delay. */
-private fun rippleScale(clock: Float, delayMs: Int, from: Float): Float {
-    val t = ((clock - delayMs) / PINCH_ANIM_MS).coerceIn(0f, 1f)
-    return from + (1f - from) * EmphasizedEasing.transform(t)
+    val idle: Boolean get() = live == 1f && settle.value >= 1f
+
+    /** Where (x, y, size) a thumbnail whose layout rect is [x],[y],[size] is drawn on screen right now. */
+    fun displayed(key: Any, x: Float, y: Float, size: Float): FloatArray {
+        val s = live
+        val lx = pivot.x + s * (x - pivot.x)
+        val ly = pivot.y + s * (y - pivot.y)
+        val ls = size * s
+        val f = from[key]
+        val p = settle.value
+        if (f != null && p < 1f) {
+            if (kotlin.math.abs(size - newCellW) > 2f) return f      // layout not re-measured yet: still where it was
+            val e = EmphasizedEasing.transform(p)
+            return floatArrayOf(f[0] + (lx - f[0]) * e, f[1] + (ly - f[1]) * e, f[2] + (ls - f[2]) * e)
+        }
+        return floatArrayOf(lx, ly, ls)
+    }
+
+    /** Called from each thumbnail's graphicsLayer: moves / scales it to its [displayed] rect. */
+    fun applyTo(scope: GraphicsLayerScope, state: LazyGridState, key: Any) {
+        if (idle) return
+        val info = state.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return
+        val x = item.offset.x.toFloat()
+        val y = (item.offset.y - info.viewportStartOffset).toFloat()
+        val w = item.size.width.toFloat()
+        if (w <= 0f) return
+        val d = displayed(key, x, y, w)
+        scope.transformOrigin = TransformOrigin(0f, 0f)
+        val k = d[2] / w
+        scope.scaleX = k
+        scope.scaleY = k
+        scope.translationX = d[0] - x
+        scope.translationY = d[1] - y
+    }
 }
 
 const val MIN_COLS = 2
@@ -284,66 +320,87 @@ fun GalleryGrid(
     }
 
     // ---- pinch to change the number of columns -------------------------------------------------------------
-    // Only the thumbnails animate: each one glides from its old place/size to its new one (they gather together or
-    // spread apart). Headers, title and the rest of the screen are untouched. The per-item animation modifier is only
-    // attached while a pinch is going on, so normal scrolling pays nothing for it.
+    // The thumbnails follow the fingers: while pinching they grow / shrink continuously around the pinch point.
+    // When they have become as big (or small) as the next column count needs, the grid re-flows to that count and
+    // every thumbnail glides from where it is on screen to its new place (no jump) while the pinch just continues.
+    // Letting go snaps to the nearest column count. Only thumbnails move: headers, title and the rest are untouched.
     val change by rememberUpdatedState(onColumnsChange)
     var localCols by remember { mutableIntStateOf(columns) }
     var pinching by remember { mutableStateOf(false) }
-    var animateOn by remember { mutableStateOf(false) }
     var lastLocalChange by remember { mutableLongStateOf(0L) }
-    var lockUntil by remember { mutableLongStateOf(0L) }
-    var pivot by remember { mutableStateOf(Offset.Zero) }
-    var acc by remember { mutableFloatStateOf(1f) }
-    val cellAnim = remember { Animatable(RIPPLE_TOTAL.toFloat()) }   // ripple clock in ms (0 .. RIPPLE_TOTAL), rests at the end
-    var startFactor by remember { mutableFloatStateOf(1f) }        // old-size / new-size of a thumbnail at the start of the ripple
-    val jobs = remember { PinchJobs() }
+    var acc by remember { mutableFloatStateOf(1f) }          // pinch factor since the last re-flow
+    val fx = remember { PinchFx() }
+    val liveJob = remember { arrayOfNulls<Job>(1) }
 
     LaunchedEffect(columns) {
         if (!pinching && columns != localCols && System.nanoTime() - lastLocalChange > 1_500_000_000L) localCols = columns
     }
 
+    fun showScale() {
+        val c = localCols
+        val blocked = (acc > 1f && c <= MIN_COLS) || (acc < 1f && c >= MAX_COLS)
+        // at the smallest / biggest size the grid only stretches a little (rubber band) and springs back
+        fx.live = if (blocked) (1f + (acc - 1f) * 0.3f).coerceIn(0.88f, 1.15f) else acc
+    }
+
+    /** True once the grid has really been re-measured with the latest column count. */
+    fun layoutReady(): Boolean {
+        if (fx.newCellW <= 0f) return true
+        val first = state.layoutInfo.visibleItemsInfo.firstOrNull { val k = it.key; k is String && k.startsWith("m-") } ?: return true
+        return kotlin.math.abs(first.size.width - fx.newCellW) <= 2f
+    }
+
     fun findAnchor(): Pair<Int, Float>? {
-        val p = pivot
+        val p = fx.pivot
         val shift = -state.layoutInfo.viewportStartOffset
-        var best: androidx.compose.foundation.lazy.grid.LazyGridItemInfo? = null
+        var best: LazyGridItemInfo? = null
+        var bestRect: FloatArray? = null
         var bestD = Float.MAX_VALUE
         for (i in state.layoutInfo.visibleItemsInfo) {
             val k = i.key
             if (k !is String || !k.startsWith("m-")) continue
-            val top = i.offset.y + shift
-            val dx = maxOf(i.offset.x - p.x, 0f, p.x - (i.offset.x + i.size.width))
-            val dy = maxOf(top - p.y, 0f, p.y - (top + i.size.height))
-            val d = dx * dx + dy * dy
-            if (d < bestD) { bestD = d; best = i }
+            val d = fx.displayed(k, i.offset.x.toFloat(), (i.offset.y + shift).toFloat(), i.size.width.toFloat())
+            val dx = maxOf(d[0] - p.x, 0f, p.x - (d[0] + d[2]))
+            val dy = maxOf(d[1] - p.y, 0f, p.y - (d[1] + d[2]))
+            val dist = dx * dx + dy * dy
+            if (dist < bestD) { bestD = dist; best = i; bestRect = d }
         }
         val b = best ?: return null
-        return b.index to ((p.y - (b.offset.y + shift)) / b.size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+        val r = bestRect ?: return null
+        return b.index to ((p.y - r[1]) / r[2].coerceAtLeast(1f)).coerceIn(0f, 1f)
     }
 
     fun commit(newCols: Int) {
         val oldCols = localCols
         val anchor = findAnchor()
+        val info = state.layoutInfo
+        val shift = -info.viewportStartOffset
+        // remember where every thumbnail is drawn right now, so it can glide from there to its new place
+        val snap = HashMap<Any, FloatArray>()
+        for (i in info.visibleItemsInfo) {
+            val k = i.key
+            if (k is String && k.startsWith("m-")) {
+                snap[k] = fx.displayed(k, i.offset.x.toFloat(), (i.offset.y + shift).toFloat(), i.size.width.toFloat())
+            }
+        }
+        val w = info.viewportSize.width.toFloat()
+        val gap = with(density) { 2.dp.toPx() }
+        fx.from = snap
+        fx.newCellW = (w - gap * (newCols - 1)) / newCols
         localCols = newCols
         lastLocalChange = System.nanoTime()
-        lockUntil = lastLocalChange + RIPPLE_TOTAL * 1_000_000L
         change(newCols)
-        // new cells are bigger/smaller than the old ones by oldCols/newCols: every thumbnail starts from its old look
-        // and eases to the new size, the ones near the fingers first (ripple)
-        jobs.fade?.cancel()
-        jobs.fade = scope.launch {
-            startFactor = newCols.toFloat() / oldCols
-            cellAnim.snapTo(0f)
-            cellAnim.animateTo(RIPPLE_TOTAL.toFloat(), tween(RIPPLE_TOTAL, easing = LinearEasing))
+        acc = acc * newCols / oldCols         // cells now are oldCols/newCols as big: the fingers' factor carries over
+        showScale()
+        scope.launch {
+            fx.settle.snapTo(0f)
+            fx.settle.animateTo(1f, tween(SETTLE_MS, easing = LinearEasing))
         }
         if (anchor != null) {
             val (idx, fracY) = anchor
             scope.launch {
                 withFrameNanos { }          // the grid has been recomposed with the new column count
-                val w = state.layoutInfo.viewportSize.width.toFloat()
-                val gap = with(density) { 2.dp.toPx() }
-                val cell = (w - gap * (newCols - 1)) / newCols
-                val top = pivot.y - fracY * cell
+                val top = fx.pivot.y - fracY * fx.newCellW
                 val padTop = with(density) { padding.calculateTopPadding().toPx() }
                 state.scrollToItem(idx, (padTop - top).roundToInt())
             }
@@ -361,28 +418,37 @@ fun GalleryGrid(
             .fillMaxSize()
             .pinchToZoom(
                 onStart = { c ->
-                    jobs.settle?.cancel()
+                    liveJob[0]?.cancel()
                     pinching = true
-                    animateOn = true
-                    acc = 1f
-                    pivot = c
+                    fx.pivot = c
+                    acc = fx.live                    // continue from the current look (e.g. while springing back)
                 },
                 onZoom = { z ->
-                    if (System.nanoTime() < lockUntil) {
-                        acc = 1f                              // still animating the last step
-                    } else {
-                        acc = (acc * z).coerceIn(0.3f, 3f)
-                        val c = localCols
-                        if (acc >= 1.22f && c > MIN_COLS) { acc = 1f; commit(c - 1) }          // pinch out: spread apart
-                        else if (acc <= 0.82f && c < MAX_COLS) { acc = 1f; commit(c + 1) }     // pinch in: gather together
+                    acc = (acc * z).coerceIn(0.45f, 2.2f)
+                    val c = localCols
+                    if (layoutReady()) {
+                        if (c > MIN_COLS && acc >= c.toFloat() / (c - 1)) commit(c - 1)          // big enough: one column less
+                        else if (c < MAX_COLS && acc <= c.toFloat() / (c + 1)) commit(c + 1)     // small enough: one column more
                     }
+                    showScale()
                 },
                 onEnd = {
                     pinching = false
-                    jobs.settle?.cancel()
-                    jobs.settle = scope.launch {
-                        delay(PINCH_ANIM_MS + 350L)           // let the last animation finish, then detach the item animators
-                        animateOn = false
+                    val c = localCols
+                    // let go half way to the next size or further: go there, otherwise fall back
+                    if (layoutReady()) {
+                        if (c > MIN_COLS && acc >= 1f + (c.toFloat() / (c - 1) - 1f) * 0.5f) commit(c - 1)
+                        else if (c < MAX_COLS && acc <= 1f - (1f - c.toFloat() / (c + 1)) * 0.5f) commit(c + 1)
+                    }
+                    showScale()
+                    liveJob[0]?.cancel()
+                    liveJob[0] = scope.launch {
+                        animate(fx.live, 1f, animationSpec = spring(dampingRatio = 0.85f, stiffness = 300f)) { v, _ ->
+                            fx.live = v
+                            acc = v
+                        }
+                        fx.live = 1f
+                        acc = 1f
                     }
                 },
             )
@@ -417,20 +483,13 @@ fun GalleryGrid(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
                 )
                 is Entry.Item -> {
-                    @Suppress("UNUSED_VARIABLE") val colsNow = localCols   // re-evaluate the delay after every column change
-                    val delayMs = if (animateOn) rippleDelay(state, e.key, pivot) else 0
+                    val cellFx = remember(fx, state, e.key) { { gl: GraphicsLayerScope -> fx.applyTo(gl, state, e.key) } }
                     MediaCell(
                         m = e.media, origin = origin,
                         selected = e.media.id in selected, number = selNumbers[e.media.id] ?: 0, selecting = selecting,
                         onClick = { onClick(e.media) },
-                        cellScale = { rippleScale(cellAnim.value, delayMs, startFactor) },
-                        // only thumbnails glide; headers, title and the rest of the screen are never animated
-                        modifier = if (animateOn) {
-                            Modifier.animateItem(
-                                fadeInSpec = null, fadeOutSpec = null,
-                                placementSpec = tween<androidx.compose.ui.unit.IntOffset>(PINCH_ANIM_MS, delayMs, EmphasizedEasing),
-                            )
-                        } else Modifier,
+                        fx = cellFx,
+                        modifier = Modifier,
                     )
                 }
             }
@@ -540,7 +599,7 @@ private fun BoxScope.FastScroller(state: LazyGridState, padding: PaddingValues, 
 @Composable
 private fun MediaCell(
     m: Media, origin: String, selected: Boolean, number: Int, selecting: Boolean,
-    onClick: () -> Unit, cellScale: () -> Float, modifier: Modifier,
+    onClick: () -> Unit, fx: (GraphicsLayerScope) -> Unit, modifier: Modifier,
 ) {
     val pad by animateDpAsState(if (selected) 12.dp else 0.dp, label = "selPad")
     val registry = LocalCellRegistry.current
@@ -549,11 +608,7 @@ private fun MediaCell(
         modifier
             .graphicsLayer {
                 alpha = if (registry?.hiddenKey == hideKey) 0f else 1f
-                val f = cellScale()
-                if (f != 1f) {                       // pinch: this thumbnail grows/shrinks from its own top-left corner
-                    scaleX = f; scaleY = f
-                    transformOrigin = TransformOrigin(0f, 0f)
-                }
+                fx(this)                          // pinch: follows the fingers (see PinchFx)
             }
             .aspectRatio(1f)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
