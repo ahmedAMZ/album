@@ -2,60 +2,78 @@ package com.album.app.work
 
 import android.content.Context
 import android.provider.MediaStore
-import android.util.Size
+import com.album.app.AppVisibility
 import androidx.work.*
 import com.album.app.data.MediaRepository
 import com.album.app.util.THUMB_PX
+import com.album.app.util.ThumbnailDiskCache
 import com.album.app.util.hasMediaPermission
+import kotlinx.coroutines.delay
 import java.util.concurrent.TimeUnit
 
-/** Pre-builds thumbnails in the background (periodically, and whenever new media appears), even when the app is closed. */
+/** Builds the same corrected thumbnail cache used by the gallery, even while the app is closed. */
 class ThumbnailPreloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
     override suspend fun doWork(): Result {
-        if (applicationContext.hasMediaPermission()) {
+        if (!applicationContext.hasMediaPermission()) return Result.success()
+        // This job is deliberately opportunistic: gallery browsing always takes priority.
+        if (AppVisibility.isForeground) return Result.retry()
+        return try {
             val items = MediaRepository(applicationContext).load(false).take(4000)
+            var processed = 0
             for (m in items) {
-                if (isStopped) break
+                if (isStopped || AppVisibility.isForeground) return Result.retry()
                 runCatching {
-                    applicationContext.contentResolver
-                        .loadThumbnail(m.uri, Size(THUMB_PX, THUMB_PX), null).recycle()
+                    // detectMirror=true resolves EXIF/system-thumbnail differences before writing the disk entry.
+                    // Existing entries are read, not decoded or rewritten.
+                    ThumbnailDiskCache.getOrCreate(applicationContext, m.uri, THUMB_PX, detectMirror = true)?.recycle()
                 }
-                // also settle how the picture must be oriented (mirrored front-camera photos), remembered for later
-                if (!m.isVideo && (m.mime.contains("jpeg", true) || m.mime.contains("jpg", true) || m.mime.contains("heic", true) || m.mime.contains("heif", true))) {
-                    runCatching { com.album.app.util.ExifUtil.needsMirror(applicationContext, m.uri) }
-                }
+                processed++
+                // Yield regularly so this opportunistic job does not monopolize storage/CPU on modest phones.
+                if (processed % 8 == 0) delay(35)
             }
+            watchForChanges(applicationContext, append = true)
+            Result.success()
+        } catch (_: Throwable) {
+            Result.retry()
         }
-        watchForChanges(applicationContext, append = true)
-        return Result.success()
     }
 
     companion object {
+        private fun backgroundConstraints() = Constraints.Builder()
+            .setRequiresBatteryNotLow(true)
+            .setRequiresStorageNotLow(true)
+            .build()
+
         fun schedule(ctx: Context) {
             val wm = WorkManager.getInstance(ctx)
             wm.enqueueUniquePeriodicWork(
                 "thumb-periodic", ExistingPeriodicWorkPolicy.KEEP,
                 PeriodicWorkRequestBuilder<ThumbnailPreloadWorker>(12, TimeUnit.HOURS)
-                    .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build()).build(),
+                    .setConstraints(backgroundConstraints())
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES).build(),
             )
             wm.enqueueUniqueWork(
                 "thumb-now", ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<ThumbnailPreloadWorker>().build(),
+                OneTimeWorkRequestBuilder<ThumbnailPreloadWorker>()
+                    .setConstraints(backgroundConstraints())
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES).build(),
             )
             watchForChanges(ctx, append = false)
         }
 
         private fun watchForChanges(ctx: Context, append: Boolean) {
             val c = Constraints.Builder()
+                .setRequiresBatteryNotLow(true)
+                .setRequiresStorageNotLow(true)
                 .addContentUriTrigger(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true)
                 .addContentUriTrigger(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true)
-                .setRequiresBatteryNotLow(true)
                 .build()
             WorkManager.getInstance(ctx).enqueueUniqueWork(
                 "thumb-trigger",
                 if (append) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<ThumbnailPreloadWorker>().setConstraints(c).build(),
+                OneTimeWorkRequestBuilder<ThumbnailPreloadWorker>().setConstraints(c)
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES).build(),
             )
         }
     }
