@@ -110,18 +110,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         getApplication<Application>().contentResolver.unregisterContentObserver(observer)
     }
 
+    private var trashWanted = false
+
+    /** The trash is only loaded once somebody looks at it (Folders tab / trash folder), then kept up to date. */
+    fun ensureTrash() {
+        if (trashWanted) return
+        trashWanted = true
+        viewModelScope.launch { loadTrash() }
+    }
+
+    private suspend fun loadTrash() {
+        val t = repo.loadProgressive(true) { fast -> if (fast != trash.value) trash.value = fast }
+        if (t != null && t != trash.value) trash.value = t
+    }
+
     fun refresh() {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
-            // Pass 1: fast (cached dates). Pass 2: reads EXIF / video metadata for new items and re-sorts.
-            val a = repo.load(false)
-            val b = repo.load(true)
-            media.value = a
-            trash.value = b
-            loaded.value = true
-            media.value = repo.load(false, deep = true)
-            trash.value = repo.load(true, deep = true)
-            com.album.app.util.MirrorPrep.enqueueAll(getApplication<Application>(), media.value)   // orientation of every picture, in the background
+            // One query. The list is shown at once (cached dates); EXIF / video dates are read only for items that are
+            // new, and the list is published a second time only if that really changed something.
+            val refined = repo.loadProgressive(false) { fast ->
+                if (fast != media.value) media.value = fast
+                loaded.value = true
+            }
+            if (refined != null && refined != media.value) media.value = refined
+            if (trashWanted) loadTrash()
             if (placeMode.value !is PlaceMode.Off) { placeJob?.cancel(); scanPlaces() }
         }
     }

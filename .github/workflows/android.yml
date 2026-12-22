@@ -98,6 +98,8 @@ jobs:
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/release/*.apk "dist/Album-${VERSION_NAME}.apk"
+          # read by the in-app updater to know which version this release contains
+          printf '{"versionCode":%s,"versionName":"%s"}\n' "$VERSION_CODE" "$VERSION_NAME" > dist/update.json
           ls -lh dist
 
       - name: Upload builds

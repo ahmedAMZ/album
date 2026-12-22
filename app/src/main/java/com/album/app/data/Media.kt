@@ -1,7 +1,10 @@
 package com.album.app.data
 
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 
+/** Never changes after it is created (a changed picture is a new Media): lets Compose skip cells whose Media is the same. */
+@Immutable
 data class Media(
     val id: Long,
     val uri: Uri,
@@ -17,8 +20,11 @@ data class Media(
     val path: String,
     val mime: String,
     val isFavorite: Boolean,
+    /** File modified time (seconds); part of the "already pre-built" key of a thumbnail. */
+    val modified: Long = 0L,
 )
 
+@Immutable
 data class Folder(val id: Long, val name: String, val count: Int, val cover: Media)
 
 enum class GroupBy { NONE, DAY, MONTH, YEAR }

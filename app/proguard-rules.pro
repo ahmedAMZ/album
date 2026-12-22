@@ -6,3 +6,4 @@
 -keep class com.album.app.util.ThumbKey { *; }
 -dontwarn org.checkerframework.**
 -dontwarn javax.annotation.**
+-keep class com.album.app.BuildConfig { *; }

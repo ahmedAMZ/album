@@ -458,7 +458,7 @@ private fun ViewerPage(
             // (The first picture is our own small decode, not the system thumbnail: that one can be framed differently
             // for mirrored photos, which showed up as a sudden "zoom" when the sharp version arrived.)
             val thumbReq = remember(m.uri, imgVer) {
-                com.album.app.util.previewRequest(ctx, m.uri, imgVer, thumbCacheKey(m.uri, 256, imgVer))
+                com.album.app.util.previewRequest(ctx, m.uri, imgVer, com.album.app.util.bestThumbKey(ctx, m.uri, imgVer))
             }
             // ImageRequest.equals() ignores nothing: without a changing key/parameter an identical request would never reload.
             val fullReq = remember(m.uri, ver, imgVer) {

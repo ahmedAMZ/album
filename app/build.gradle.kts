@@ -5,6 +5,9 @@ plugins {
 }
 
 val keystorePath: String? = System.getenv("KEYSTORE_FILE")
+// "owner/repo" the in-app updater reads releases from. On GitHub Actions it is the repository being built;
+// for local builds set  album.updateRepo=owner/repo  in gradle.properties (empty = updater off).
+val updateRepo: String = System.getenv("GITHUB_REPOSITORY") ?: (project.findProperty("album.updateRepo") as String?) ?: ""
 
 android {
     namespace = "com.album.app"
@@ -17,6 +20,7 @@ android {
         resourceConfigurations += listOf("en", "ar")
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("VERSION_NAME") ?: "1.0"
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
     signingConfigs {
         // Every build is signed with the SAME key, so a new APK always installs over the old one as an update.
@@ -60,7 +64,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 }
 
 dependencies {
@@ -75,6 +82,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+    // installs the baseline profile on sideloaded / GitHub APKs too (Play does it on its own)
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.media3:media3-exoplayer:1.5.0")
     implementation("androidx.media3:media3-ui:1.5.0")

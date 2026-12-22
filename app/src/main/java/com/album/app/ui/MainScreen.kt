@@ -84,6 +84,9 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     val page = st.pager.currentPage
     val inTrash = folder?.trash == true
 
+    // The trash is loaded the first time the Folders tab (which shows its count) is opened.
+    LaunchedEffect(page) { if (page == 2) vm.ensureTrash() }
+
     val topInset = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
 

@@ -4,18 +4,22 @@ import android.text.format.DateFormat
 import com.album.app.data.GroupBy
 import com.album.app.data.Media
 import com.album.app.data.SortBy
+import androidx.compose.runtime.Immutable
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+@Immutable
 sealed interface Entry {
     val key: String
 
+    @Immutable
     data class Header(val title: String) : Entry {
         override val key: String get() = "h-$title"
     }
 
+    @Immutable
     data class Item(val media: Media) : Entry {
         override val key: String get() = "m-${media.id}"
     }

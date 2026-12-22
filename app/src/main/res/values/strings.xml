@@ -209,4 +209,14 @@
     <string name="ve_f_fade">Faded</string>
     <string name="ve_f_vintage">Vintage</string>
     <string name="ve_f_drama">Dramatic</string>
+    <string name="update_title">Update available</string>
+    <string name="update_body">Album %1$s is ready to install (%2$s).</string>
+    <string name="update_now">Update now</string>
+    <string name="update_later">Later</string>
+    <string name="update_downloading">Downloading the update…</string>
+    <string name="update_install">Install</string>
+    <string name="update_retry">Try again</string>
+    <string name="update_failed">Couldn\'t download the update. Check your connection and try again.</string>
+    <string name="update_allow">To install the update, allow Album to install apps, then come back to this window.</string>
+    <string name="update_allow_button">Allow</string>
 </resources>

@@ -1,0 +1,26 @@
+# Baseline profile: tells Android which code to pre-compile at install time, so the first launch and the first scroll
+# of the gallery run compiled code instead of being interpreted / JIT-compiled while you watch.
+# Rules are "H" hot, "S" startup, "P" post-startup + class names; wildcards are expanded when the app is built.
+
+# --- the app itself (start-up, grid, viewer, editors)
+HSPLcom/album/app/**;->**(**)**
+Lcom/album/app/**;
+
+# --- Compose: what the gallery screens use constantly (lists / grids, gestures, animation, Material 3)
+HSPLandroidx/compose/runtime/**;->**(**)**
+HSPLandroidx/compose/ui/**;->**(**)**
+HSPLandroidx/compose/foundation/**;->**(**)**
+HSPLandroidx/compose/animation/**;->**(**)**
+HSPLandroidx/compose/material3/**;->**(**)**
+HSPLandroidx/compose/material/ripple/**;->**(**)**
+Landroidx/compose/**;
+
+# --- image loading, lifecycle, activity, work, data store
+HSPLcoil/**;->**(**)**
+Lcoil/**;
+HSPLandroidx/lifecycle/**;->**(**)**
+HSPLandroidx/activity/**;->**(**)**
+HSPLandroidx/datastore/**;->**(**)**
+HSPLandroidx/work/**;->**(**)**
+HSPLandroidx/media3/exoplayer/**;->**(**)**
+HSPLandroidx/media3/ui/**;->**(**)**

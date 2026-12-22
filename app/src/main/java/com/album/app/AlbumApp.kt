@@ -29,6 +29,7 @@ class AlbumApp : Application(), ImageLoaderFactory {
             add(FullFetcher.Factory(this@AlbumApp), FullKey::class.java)
         }
         .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
-        .crossfade(true)
+        // No fade-in on grid thumbnails: it costs frames while scrolling (the viewer decides per request).
+        .crossfade(false)
         .build()
 }

@@ -38,6 +38,12 @@ object ThumbnailDiskCache {
         return File(dir, "$digest.jpg")
     }
 
+    /** True when the thumbnail is already on disk. Unlike [read] it does not decode the picture. */
+    fun has(ctx: Context, uri: Uri, px: Int, version: Int = 0): Boolean {
+        val f = fileFor(ctx.applicationContext, uri, px, version)
+        return f.isFile && f.length() > 0L
+    }
+
     fun read(ctx: Context, uri: Uri, px: Int, version: Int = 0): Bitmap? {
         val f = fileFor(ctx.applicationContext, uri, px, version)
         if (!f.isFile || f.length() <= 0L) return null
@@ -81,12 +87,12 @@ object ThumbnailDiskCache {
         if (jpegLike && ExifUtil.peekMirror(app, uri) == null) {
             runCatching { ExifUtil.needsMirror(app, uri) }
         }
-        if (read(app, uri, px) != null) return
+        if (has(app, uri, px)) return
 
         val lockKey = "$uri|$px"
         val lock = locks.getOrPut(lockKey) { Any() }
         synchronized(lock) {
-            if (read(app, uri, px) != null) return
+            if (has(app, uri, px)) return
             val bmp = try {
                 val mirror = jpegLike && ExifUtil.peekMirror(app, uri) == true
                 if (mime.startsWith("image/", true)) {

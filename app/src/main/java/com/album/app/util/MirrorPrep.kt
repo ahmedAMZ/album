@@ -47,20 +47,13 @@ object MirrorPrep {
         }
     }
 
-    /** The whole library, newest first, started a little after the app has settled. */
+    /**
+     * Kept for compatibility, does nothing: pre-building every thumbnail while the app is open slowed the app down.
+     * Thumbnails on screen load normally (each one also settles its own orientation), and the background worker
+     * ([com.album.app.work.ThumbnailPreloadWorker]) prepares the rest while the app is closed.
+     */
+    @Suppress("UNUSED_PARAMETER")
     fun enqueueAll(ctx: Context, list: List<Media>) {
-        val app = ctx.applicationContext
         bulk?.cancel()
-        bulk = scope.launch {
-            // Start after the first screen settles; one background lane plus small yields keeps fast scrolling responsive.
-            delay(3500)
-            for (m in list) {
-                val key = "thumb:${m.uri}"
-                if (seen.add(key)) {
-                    runCatching { ThumbnailDiskCache.preload(app, m.uri, THUMB_PX) }
-                    delay(18)
-                }
-            }
-        }
     }
 }

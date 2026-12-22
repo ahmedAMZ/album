@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.album.app.ui.AlbumRoot
 import com.album.app.ui.MainViewModel
 import com.album.app.ui.PermissionScreen
+import com.album.app.ui.UpdatePrompt
 import com.album.app.ui.WelcomeScreen
 import com.album.app.ui.theme.AlbumTheme
 import com.album.app.util.hasMediaPermission
@@ -22,6 +23,17 @@ import com.album.app.util.mediaPermissions
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
+
+    // Background thumbnail building steps aside while the gallery is on screen.
+    override fun onStart() {
+        super.onStart()
+        com.album.app.util.AppState.foreground = true
+    }
+
+    override fun onStop() {
+        com.album.app.util.AppState.foreground = false
+        super.onStop()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,7 +58,10 @@ class MainActivity : ComponentActivity() {
                         prefs.edit().putBoolean("welcome_done", true).putBoolean("asked_all_files", true).apply()
                         welcomeDone = true
                     })
-                    granted -> AlbumRoot(vm)
+                    granted -> {
+                        AlbumRoot(vm)
+                        UpdatePrompt()          // looks for a new version a few seconds after the gallery opened
+                    }
                     else -> PermissionScreen { launcher.launch(mediaPermissions) }
                 }
             }

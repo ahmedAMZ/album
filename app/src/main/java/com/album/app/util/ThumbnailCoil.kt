@@ -4,9 +4,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
+import android.os.CancellationSignal
 import android.util.Size
 import androidx.compose.runtime.mutableStateMapOf
 import coil.ImageLoader
+import coil.imageLoader
+import coil.memory.MemoryCache
 import coil.decode.DataSource
 import coil.fetch.DrawableResult
 import coil.fetch.FetchResult
@@ -14,7 +17,12 @@ import coil.fetch.Fetcher
 import coil.key.Keyer
 import coil.request.ImageRequest
 import coil.request.Options
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
@@ -34,6 +42,55 @@ object ImageVersion {
 }
 
 fun thumbCacheKey(uri: Uri, px: Int, v: Int): String = if (v == 0) "thumb:$uri:$px" else "thumb:$uri:$px:$v"
+
+/** Sizes the grid thumbnails are made in. */
+val THUMB_TIERS = intArrayOf(512, 384, 256)
+
+/**
+ * Thumbnail size for a grid cell that is [cellPx] pixels wide: with 2 or 3 columns a 256 px thumbnail was upscaled and
+ * looked blurry, with 4+ columns 256 px is plenty. (The background worker only pre-builds the 256 px ones.)
+ */
+fun thumbTierFor(cellPx: Int): Int = when {
+    cellPx > 400 -> 512
+    cellPx > 290 -> 384
+    else -> 256
+}
+
+/** Memory-cache key of the biggest thumbnail of [uri] that is in memory now (any size), else the 256 px key. */
+fun bestThumbKey(ctx: Context, uri: Uri, v: Int): String {
+    val mc = ctx.imageLoader.memoryCache
+    for (px in THUMB_TIERS) {
+        val k = thumbCacheKey(uri, px, v)
+        if (mc?.get(MemoryCache.Key(k)) != null) return k
+    }
+    return thumbCacheKey(uri, 256, v)
+}
+
+/** Same as [bestThumbKey] but ignoring the size [exceptPx] - used as the placeholder while a different size loads. */
+fun otherTierKey(ctx: Context, uri: Uri, v: Int, exceptPx: Int): String? {
+    val mc = ctx.imageLoader.memoryCache ?: return null
+    for (px in THUMB_TIERS) {
+        if (px == exceptPx) continue
+        val k = thumbCacheKey(uri, px, v)
+        if (mc.get(MemoryCache.Key(k)) != null) return k
+    }
+    return null
+}
+
+/** Several thumbnails at once is what makes fast scrolling stutter: at most 4 are produced in parallel. */
+private val thumbGate = Semaphore(4)
+
+/** Runs [block] on the IO pool and aborts the platform call (via [CancellationSignal]) when the request is cancelled. */
+private suspend fun <T> cancellableIO(block: (CancellationSignal) -> T): T = coroutineScope {
+    val signal = CancellationSignal()
+    val job = async(Dispatchers.IO) { block(signal) }
+    try {
+        job.await()
+    } catch (e: CancellationException) {
+        signal.cancel()
+        throw e
+    }
+}
 
 /**
  * The big picture of the media viewer. [v] changes whenever the file is edited so a stale copy is never reused.
@@ -87,7 +144,8 @@ class ThumbKeyer : Keyer<ThumbKey> {
 
 class ThumbFetcher(private val ctx: Context, private val data: ThumbKey) : Fetcher {
     override suspend fun fetch(): FetchResult {
-        val bmp = withContext(Dispatchers.IO) {
+        // Requests that were scrolled away while waiting for a free slot are dropped, not produced for nothing.
+        val bmp = thumbGate.withPermit { cancellableIO { signal ->
             // Read the already corrected thumbnail from persistent storage first.
             ThumbnailDiskCache.read(ctx, data.uri, data.px, data.v) ?: run {
                 val own = when {
@@ -95,11 +153,11 @@ class ThumbFetcher(private val ctx: Context, private val data: ThumbKey) : Fetch
                     isFlippedImage() -> ExifUtil.decodeOriented(ctx, data.uri, data.px)
                     else -> null
                 }
-                val decoded = own ?: ctx.contentResolver.loadThumbnail(data.uri, Size(data.px, data.px), null)
+                val decoded = own ?: ctx.contentResolver.loadThumbnail(data.uri, Size(data.px, data.px), signal)
                 ThumbnailDiskCache.write(ctx, data.uri, data.px, data.v, decoded)
                 decoded
             }
-        }
+        } }
         // Background: decide right away (once per picture, remembered) how this picture must be oriented, so opening it
         // later needs no work at all. Runs after the thumbnail is on its way, never in front of it.
         MirrorPrep.enqueue(ctx, data.uri)

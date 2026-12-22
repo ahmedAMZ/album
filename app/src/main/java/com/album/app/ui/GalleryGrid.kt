@@ -155,7 +155,12 @@ fun LargeTitle(title: String, subtitle: String?, modifier: Modifier = Modifier) 
 fun Thumb(m: Media, px: Int, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop) {
     val ctx = LocalContext.current
     val v = ImageVersion.of(m.id)
-    val req = remember(m.uri, px, v) { ImageRequest.Builder(ctx).data(ThumbKey(m.uri, px, v)).size(px).build() }
+    val req = remember(m.uri, px, v) {
+        // when the size changes (other column count) keep showing the old size until the new one is ready
+        val ph = com.album.app.util.otherTierKey(ctx, m.uri, v, px)
+        ImageRequest.Builder(ctx).data(ThumbKey(m.uri, px, v)).size(px).crossfade(false)
+            .apply { if (ph != null) placeholderMemoryCacheKey(ph) }.build()
+    }
     AsyncImage(model = req, contentDescription = null, modifier = modifier, contentScale = scale)
 }
 
@@ -327,6 +332,13 @@ fun GalleryGrid(
     val change by rememberUpdatedState(onColumnsChange)
     var localCols by remember { mutableIntStateOf(columns) }
     var pinching by remember { mutableStateOf(false) }
+    // Thumbnail size follows the column count (2-3 columns need bigger ones to stay sharp). It changes once the
+    // pinch is over, not on every step of it.
+    val screenW = LocalContext.current.resources.displayMetrics.widthPixels
+    var thumbPx by remember { mutableIntStateOf(com.album.app.util.thumbTierFor(screenW / columns.coerceAtLeast(1))) }
+    LaunchedEffect(localCols, pinching) {
+        if (!pinching) thumbPx = com.album.app.util.thumbTierFor(screenW / localCols.coerceAtLeast(1))
+    }
     var lastLocalChange by remember { mutableLongStateOf(0L) }
     var acc by remember { mutableFloatStateOf(1f) }          // pinch factor since the last re-flow
     val fx = remember { PinchFx() }
@@ -489,6 +501,7 @@ fun GalleryGrid(
                         selected = e.media.id in selected, number = selNumbers[e.media.id] ?: 0, selecting = selecting,
                         onClick = { onClick(e.media) },
                         fx = cellFx,
+                        thumbPx = thumbPx,
                         modifier = Modifier,
                     )
                 }
@@ -599,7 +612,7 @@ private fun BoxScope.FastScroller(state: LazyGridState, padding: PaddingValues, 
 @Composable
 private fun MediaCell(
     m: Media, origin: String, selected: Boolean, number: Int, selecting: Boolean,
-    onClick: () -> Unit, fx: (GraphicsLayerScope) -> Unit, modifier: Modifier,
+    onClick: () -> Unit, fx: (GraphicsLayerScope) -> Unit, thumbPx: Int, modifier: Modifier,
 ) {
     val pad by animateDpAsState(if (selected) 12.dp else 0.dp, label = "selPad")
     val registry = LocalCellRegistry.current
@@ -615,7 +628,7 @@ private fun MediaCell(
             .clickable(onClick = onClick),
     ) {
         Thumb(
-            m, 256,
+            m, thumbPx,
             Modifier
                 .fillMaxSize()
                 .padding(pad)

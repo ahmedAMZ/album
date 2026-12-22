@@ -35,9 +35,11 @@ class MediaRepository(private val ctx: Context) {
     }
 
     /** Persistent cache of "real" capture dates read from EXIF / video metadata (0 = none found). */
-    private val prefs = ctx.getSharedPreferences("capture_dates", Context.MODE_PRIVATE)
-    private val cache = ConcurrentHashMap<String, Long>().also { m ->
-        prefs.all.forEach { (k, v) -> if (v is Long) m[k] = v }
+    // Lazy on purpose: reading this file (thousands of entries) used to happen in the constructor, i.e. on the main
+    // thread during start-up. Now the first use is inside load(), which always runs on Dispatchers.IO.
+    private val prefs by lazy { ctx.getSharedPreferences("capture_dates", Context.MODE_PRIVATE) }
+    private val cache by lazy {
+        ConcurrentHashMap<String, Long>().also { m -> prefs.all.forEach { (k, v) -> if (v is Long) m[k] = v } }
     }
 
     /**
@@ -46,7 +48,7 @@ class MediaRepository(private val ctx: Context) {
      * The capture date is, in order: EXIF/video creation time, date in the file name, DATE_TAKEN,
      * file modified time, date added. This keeps the ORIGINAL date even for files that were moved or copied.
      */
-    suspend fun load(trashed: Boolean, deep: Boolean = false): List<Media> = withContext(Dispatchers.IO) {
+    private fun query(trashed: Boolean): ArrayList<Raw> {
         val raws = ArrayList<Raw>()
         val projection = arrayOf(
             F._ID, F.MEDIA_TYPE, M.DISPLAY_NAME, M.DURATION, M.DATE_TAKEN, M.DATE_ADDED, M.DATE_MODIFIED, M.SIZE,
@@ -101,24 +103,46 @@ class MediaRepository(private val ctx: Context) {
             // permission not granted yet
         }
 
-        if (deep) {
-            val todo = raws.filter { !cache.containsKey(it.cacheKey) }
-            if (todo.isNotEmpty()) {
-                val sem = Semaphore(8)
-                coroutineScope {
-                    todo.map { r -> async { sem.withPermit { cache[r.cacheKey] = readEmbeddedDate(r) } } }.awaitAll()
-                }
-                prefs.edit().apply { todo.forEach { putLong(it.cacheKey, cache[it.cacheKey] ?: 0L) } }.apply()
-            }
-        }
+        return raws
+    }
 
-        raws.map { r ->
+    private fun build(raws: List<Raw>): List<Media> {
+        return raws.map { r ->
             Media(
                 id = r.id, uri = r.uri, name = r.name, isVideo = r.video, durationMs = r.durationMs,
                 dateTaken = resolveDate(r), size = r.size, width = r.width, height = r.height,
-                bucketId = r.bucketId, bucketName = r.bucketName, path = r.path, mime = r.mime, isFavorite = r.fav,
+                bucketId = r.bucketId, bucketName = r.bucketName, path = r.path, mime = r.mime, isFavorite = r.fav, modified = r.modifiedSec,
             )
         }
+    }
+
+    /** Reads EXIF / video metadata for items not cached yet. Returns true if anything new was read. */
+    private suspend fun deepRead(raws: List<Raw>): Boolean = withContext(Dispatchers.IO) {
+        val todo = raws.filter { !cache.containsKey(it.cacheKey) }
+        if (todo.isEmpty()) return@withContext false
+        val sem = Semaphore(8)
+        coroutineScope {
+            todo.map { r -> async { sem.withPermit { cache[r.cacheKey] = readEmbeddedDate(r) } } }.awaitAll()
+        }
+        prefs.edit().apply { todo.forEach { putLong(it.cacheKey, cache[it.cacheKey] ?: 0L) } }.apply()
+        true
+    }
+
+    suspend fun load(trashed: Boolean, deep: Boolean = false): List<Media> = withContext(Dispatchers.IO) {
+        val raws = query(trashed)
+        if (deep) deepRead(raws)
+        build(raws)
+    }
+
+    /**
+     * One query, two steps: [onFast] gets the list straight away (cached dates), then metadata is read for items that
+     * are new. The refined list is returned only when something was really read; null means "nothing changed",
+     * so the caller does not publish (and re-sort everything) a second time for nothing.
+     */
+    suspend fun loadProgressive(trashed: Boolean, onFast: (List<Media>) -> Unit): List<Media>? = withContext(Dispatchers.IO) {
+        val raws = query(trashed)
+        onFast(build(raws))
+        if (deepRead(raws)) build(raws) else null
     }
 
     private fun resolveDate(r: Raw): Long {

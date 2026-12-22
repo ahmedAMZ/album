@@ -209,4 +209,14 @@
     <string name="ve_f_fade">باهت</string>
     <string name="ve_f_vintage">كلاسيكي</string>
     <string name="ve_f_drama">درامي</string>
+    <string name="update_title">يوجد تحديث جديد</string>
+    <string name="update_body">إصدار Album %1$s جاهز للتثبيت (%2$s).</string>
+    <string name="update_now">حدّث الآن</string>
+    <string name="update_later">لاحقاً</string>
+    <string name="update_downloading">جارٍ تحميل التحديث…</string>
+    <string name="update_install">تثبيت</string>
+    <string name="update_retry">حاول مرة أخرى</string>
+    <string name="update_failed">تعذّر تحميل التحديث. تأكد من الاتصال بالإنترنت وحاول مرة أخرى.</string>
+    <string name="update_allow">لتثبيت التحديث، اسمح لتطبيق Album بتثبيت التطبيقات ثم ارجع إلى هذه النافذة.</string>
+    <string name="update_allow_button">السماح</string>
 </resources>

@@ -200,7 +200,7 @@ fun AlbumRoot(vm: MainViewModel) {
 @Composable
 private fun Hero(m: Media, from: Rect?, progress: () -> Float, dragOffset: Float) {
     val ctx = LocalContext.current
-    val bmp = remember(m.uri) { ctx.imageLoader.memoryCache?.get(MemoryCache.Key(com.album.app.util.thumbCacheKey(m.uri, 256, com.album.app.util.ImageVersion.of(m.id))))?.bitmap }
+    val bmp = remember(m.uri) { ctx.imageLoader.memoryCache?.get(MemoryCache.Key(com.album.app.util.bestThumbKey(ctx, m.uri, com.album.app.util.ImageVersion.of(m.id))))?.bitmap }
     val aspect = remember(m.uri, bmp) {
         val t = if (bmp != null && bmp.height > 0) bmp.width.toFloat() / bmp.height else 0f
         val d = if (m.width > 0 && m.height > 0) m.width.toFloat() / m.height else 0f
