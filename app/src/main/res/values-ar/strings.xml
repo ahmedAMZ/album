@@ -175,4 +175,10 @@
     <string name="ve_failed">تعذّر حفظ الفيديو</string>
     <string name="ve_saved">تم الحفظ كفيديو جديد</string>
     <string name="ve_other_apps">برامج تعديل فيديو أخرى على هذا الهاتف</string>
+    <string name="ve_tool_crop">اقتصاص</string>
+    <string name="ve_tool_volume">الصوت</string>
+    <string name="ve_volume_value">مستوى الصوت %1$d%%</string>
+    <string name="ve_volume_hint">تجاوز المنتصف يجعل الصوت أعلى من الأصلي؛ المعاينة تقريبية فقط</string>
+    <string name="ve_reset">إعادة ضبط</string>
+    <string name="ve_frame_saved">تم حفظ اللقطة في الصور</string>
 </resources>

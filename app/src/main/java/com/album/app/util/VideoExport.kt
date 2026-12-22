@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Crop
 import androidx.media3.effect.ScaleAndRotateTransformation
@@ -22,6 +23,7 @@ import java.io.File
 class VideoEditSpec(
     val startMs: Long, val endMs: Long, val rotationCw: Int, val mirror: Boolean, val mute: Boolean,
     val cropRatio: Float?, val srcW: Int, val srcH: Int,
+    val volume: Float = 1f,          // 1.0 = as recorded, 2.0 = twice as loud
 ) {
     val isUntouched get() = false
 }
@@ -68,9 +70,11 @@ object VideoExport {
                     .build(),
             )
         }
+        val audio = ArrayList<AudioProcessor>()
+        if (!spec.mute && kotlin.math.abs(spec.volume - 1f) > 0.01f) audio.add(GainAudioProcessor(spec.volume))
         val edited = EditedMediaItem.Builder(item)
-            .setRemoveAudio(spec.mute)
-            .setEffects(Effects(emptyList(), effects))
+            .setRemoveAudio(spec.mute || spec.volume <= 0.001f)
+            .setEffects(Effects(audio, effects))
             .build()
 
         val transformer = Transformer.Builder(ctx)

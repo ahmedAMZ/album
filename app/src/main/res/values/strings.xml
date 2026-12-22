@@ -175,4 +175,10 @@
     <string name="ve_failed">Could not save the video</string>
     <string name="ve_saved">Saved as a new video</string>
     <string name="ve_other_apps">Other video editors on this phone</string>
+    <string name="ve_tool_crop">Crop</string>
+    <string name="ve_tool_volume">Volume</string>
+    <string name="ve_volume_value">Volume %1$d%%</string>
+    <string name="ve_volume_hint">Going past the middle makes it louder than the original; the preview is only approximate</string>
+    <string name="ve_reset">Reset</string>
+    <string name="ve_frame_saved">Frame saved to your photos</string>
 </resources>
