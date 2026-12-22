@@ -89,10 +89,20 @@ jobs:
       # Quality checks never block producing the app.
       - name: Lint + unit tests
         continue-on-error: true
-        run: ./gradlew lintDebug testDebugUnitTest --stacktrace
+        run: |
+          for i in 1 2 3 4; do
+            ./gradlew lintDebug testDebugUnitTest --stacktrace && exit 0
+            echo "Attempt $i failed - retrying in 30s (downloads can be rate-limited)"; sleep 30
+          done
+          exit 1
 
       - name: Build app (single release APK)
-        run: ./gradlew assembleRelease --stacktrace
+        run: |
+          for i in 1 2 3 4; do
+            ./gradlew assembleRelease --stacktrace && exit 0
+            echo "Attempt $i failed - retrying in 30s (downloads can be rate-limited)"; sleep 30
+          done
+          exit 1
 
       - name: Collect outputs
         run: |
