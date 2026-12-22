@@ -21,6 +21,10 @@ class ThumbnailPreloadWorker(ctx: Context, params: WorkerParameters) : Coroutine
                     applicationContext.contentResolver
                         .loadThumbnail(m.uri, Size(THUMB_PX, THUMB_PX), null).recycle()
                 }
+                // also settle how the picture must be oriented (mirrored front-camera photos), remembered for later
+                if (!m.isVideo && (m.mime.contains("jpeg", true) || m.mime.contains("jpg", true) || m.mime.contains("heic", true) || m.mime.contains("heif", true))) {
+                    runCatching { com.album.app.util.ExifUtil.needsMirror(applicationContext, m.uri) }
+                }
             }
         }
         watchForChanges(applicationContext, append = true)

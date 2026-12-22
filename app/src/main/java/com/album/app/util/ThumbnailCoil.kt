@@ -92,6 +92,9 @@ class ThumbFetcher(private val ctx: Context, private val data: ThumbKey) : Fetch
             val own = if (isFlippedImage()) ExifUtil.decodeOriented(ctx, data.uri, data.px) else null
             own ?: ctx.contentResolver.loadThumbnail(data.uri, Size(data.px, data.px), null)
         }
+        // Background: decide right away (once per picture, remembered) how this picture must be oriented, so opening it
+        // later needs no work at all. Runs after the thumbnail is on its way, never in front of it.
+        MirrorPrep.enqueue(ctx, data.uri)
         return DrawableResult(BitmapDrawable(ctx.resources, bmp), isSampled = false, dataSource = DataSource.DISK)
     }
 

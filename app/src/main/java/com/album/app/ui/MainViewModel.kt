@@ -121,6 +121,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             loaded.value = true
             media.value = repo.load(false, deep = true)
             trash.value = repo.load(true, deep = true)
+            com.album.app.util.MirrorPrep.enqueueAll(getApplication<Application>(), media.value)   // orientation of every picture, in the background
             if (placeMode.value !is PlaceMode.Off) { placeJob?.cancel(); scanPlaces() }
         }
     }
