@@ -88,15 +88,17 @@ class ThumbKeyer : Keyer<ThumbKey> {
 class ThumbFetcher(private val ctx: Context, private val data: ThumbKey) : Fetcher {
     override suspend fun fetch(): FetchResult {
         val bmp = withContext(Dispatchers.IO) {
-            // The system thumbnail ignores EXIF mirror flags (front-camera "mirror" photos), so decode those ourselves.
-            // Pictures already found to need the mirror correction are drawn by the SAME decoder as the viewer, so the grid,
-            // the preview and the full picture are identical from the very first frame.
-            val own = when {
-                ExifUtil.peekMirror(ctx, data.uri) == true -> ExifUtil.decodeDisplay(ctx, data.uri, data.px)
-                isFlippedImage() -> ExifUtil.decodeOriented(ctx, data.uri, data.px)
-                else -> null
+            // Read the already corrected thumbnail from persistent storage first.
+            ThumbnailDiskCache.read(ctx, data.uri, data.px, data.v) ?: run {
+                val own = when {
+                    ExifUtil.peekMirror(ctx, data.uri) == true -> ExifUtil.decodeDisplay(ctx, data.uri, data.px)
+                    isFlippedImage() -> ExifUtil.decodeOriented(ctx, data.uri, data.px)
+                    else -> null
+                }
+                val decoded = own ?: ctx.contentResolver.loadThumbnail(data.uri, Size(data.px, data.px), null)
+                ThumbnailDiskCache.write(ctx, data.uri, data.px, data.v, decoded)
+                decoded
             }
-            own ?: ctx.contentResolver.loadThumbnail(data.uri, Size(data.px, data.px), null)
         }
         // Background: decide right away (once per picture, remembered) how this picture must be oriented, so opening it
         // later needs no work at all. Runs after the thumbnail is on its way, never in front of it.

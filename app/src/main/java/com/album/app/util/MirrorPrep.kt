@@ -52,11 +52,14 @@ object MirrorPrep {
         val app = ctx.applicationContext
         bulk?.cancel()
         bulk = scope.launch {
-            delay(2500)
+            // Start after the first screen settles; one background lane plus small yields keeps fast scrolling responsive.
+            delay(3500)
             for (m in list) {
-                if (m.isVideo || !relevant(m.mime)) continue
-                if (!seen.add(m.uri.toString())) continue
-                gate.withPermit { runCatching { ExifUtil.needsMirror(app, m.uri) } }
+                val key = "thumb:${m.uri}"
+                if (seen.add(key)) {
+                    runCatching { ThumbnailDiskCache.preload(app, m.uri, THUMB_PX) }
+                    delay(18)
+                }
             }
         }
     }

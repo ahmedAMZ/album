@@ -2,10 +2,11 @@ package com.album.app.work
 
 import android.content.Context
 import android.provider.MediaStore
-import android.util.Size
 import androidx.work.*
 import com.album.app.data.MediaRepository
 import com.album.app.util.THUMB_PX
+import com.album.app.util.ThumbnailDiskCache
+import kotlinx.coroutines.delay
 import com.album.app.util.hasMediaPermission
 import java.util.concurrent.TimeUnit
 
@@ -14,17 +15,12 @@ class ThumbnailPreloadWorker(ctx: Context, params: WorkerParameters) : Coroutine
 
     override suspend fun doWork(): Result {
         if (applicationContext.hasMediaPermission()) {
-            val items = MediaRepository(applicationContext).load(false).take(4000)
+            val items = MediaRepository(applicationContext).load(false)
             for (m in items) {
                 if (isStopped) break
-                runCatching {
-                    applicationContext.contentResolver
-                        .loadThumbnail(m.uri, Size(THUMB_PX, THUMB_PX), null).recycle()
-                }
-                // also settle how the picture must be oriented (mirrored front-camera photos), remembered for later
-                if (!m.isVideo && (m.mime.contains("jpeg", true) || m.mime.contains("jpg", true) || m.mime.contains("heic", true) || m.mime.contains("heif", true))) {
-                    runCatching { com.album.app.util.ExifUtil.needsMirror(applicationContext, m.uri) }
-                }
+                runCatching { ThumbnailDiskCache.preload(applicationContext, m.uri, THUMB_PX) }
+                // Yield between items so foreground scrolling and decoding retain priority.
+                delay(12)
             }
         }
         watchForChanges(applicationContext, append = true)
@@ -37,11 +33,16 @@ class ThumbnailPreloadWorker(ctx: Context, params: WorkerParameters) : Coroutine
             wm.enqueueUniquePeriodicWork(
                 "thumb-periodic", ExistingPeriodicWorkPolicy.KEEP,
                 PeriodicWorkRequestBuilder<ThumbnailPreloadWorker>(12, TimeUnit.HOURS)
-                    .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build()).build(),
+                    .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).setRequiresStorageNotLow(true).build()).build(),
             )
+            val preloadConstraints = Constraints.Builder()
+                .setRequiresBatteryNotLow(true)
+                .setRequiresStorageNotLow(true)
+                .build()
             wm.enqueueUniqueWork(
                 "thumb-now", ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<ThumbnailPreloadWorker>().build(),
+                OneTimeWorkRequestBuilder<ThumbnailPreloadWorker>()
+                    .setConstraints(preloadConstraints).build(),
             )
             watchForChanges(ctx, append = false)
         }
@@ -51,6 +52,7 @@ class ThumbnailPreloadWorker(ctx: Context, params: WorkerParameters) : Coroutine
                 .addContentUriTrigger(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true)
                 .addContentUriTrigger(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true)
                 .setRequiresBatteryNotLow(true)
+                .setRequiresStorageNotLow(true)
                 .build()
             WorkManager.getInstance(ctx).enqueueUniqueWork(
                 "thumb-trigger",
