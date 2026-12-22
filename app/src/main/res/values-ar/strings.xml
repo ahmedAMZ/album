@@ -143,4 +143,16 @@
     <string name="empty_trash_body">حذف كل العناصر (%1$d) في السلة نهائيًا؟ لا يمكن التراجع.</string>
     <string name="trash_subtitle">%1$d عنصر · تُحذف تلقائيًا بعد 30 يومًا</string>
     <string name="no_editor">تعذّر فتح هذا التطبيق</string>
+    <string name="welcome_title">أهلاً بك في Album</string>
+    <string name="welcome_version">الإصدار %1$s</string>
+    <string name="welcome_intro">معرض بسيط وسريع لصورك وفيديوهاتك. دي الأذونات اللي يحتاجها التطبيق عشان يشتغل بأفضل شكل:</string>
+    <string name="perm_media_title">الصور والفيديوهات</string>
+    <string name="perm_media_body">مطلوب. عشان يعرض التطبيق الصور والفيديوهات الموجودة على الهاتف وكارت الذاكرة.</string>
+    <string name="perm_location_title">أماكن التقاط الصور</string>
+    <string name="perm_location_body">عشان يقرأ التطبيق مكان التقاط كل صورة وتقدر تجمّع الصور حسب المكان.</string>
+    <string name="perm_files_title">الوصول إلى كل الملفات</string>
+    <string name="perm_files_body">عشان تنقل وتنسخ وتدوّر الصور في أي مجلد على الهاتف أو كارت الذاكرة.</string>
+    <string name="perm_allowed">تم السماح</string>
+    <string name="btn_continue">متابعة</string>
+    <string name="credit_by">تصميم وتطوير</string>
 </resources>

@@ -143,4 +143,16 @@
     <string name="empty_trash_body">Permanently delete all %1$d items in the trash? This cannot be undone.</string>
     <string name="trash_subtitle">%1$d items · deleted automatically after 30 days</string>
     <string name="no_editor">Could not open that app</string>
+    <string name="welcome_title">Welcome to Album</string>
+    <string name="welcome_version">Version %1$s</string>
+    <string name="welcome_intro">A fast, simple gallery for your photos and videos. Here is what Album needs to work its best:</string>
+    <string name="perm_media_title">Photos and videos</string>
+    <string name="perm_media_body">Required. Lets Album show the pictures and videos stored on your phone and memory card.</string>
+    <string name="perm_location_title">Photo locations</string>
+    <string name="perm_location_body">Lets Album read where each photo was taken, so you can group them by place.</string>
+    <string name="perm_files_title">All files access</string>
+    <string name="perm_files_body">Lets you move, copy and rotate pictures in any folder on the phone or memory card.</string>
+    <string name="perm_allowed">Allowed</string>
+    <string name="btn_continue">Continue</string>
+    <string name="credit_by">Designed and developed by</string>
 </resources>

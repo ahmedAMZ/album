@@ -2,6 +2,7 @@ package com.album.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.ui.geometry.Rect
@@ -299,31 +300,37 @@ fun GalleryGrid(
         return b.index to ((p.y - (b.offset.y + shift)) / b.size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
     }
 
-    fun commit(newCols: Int) {
+    // Live zoom: while the fingers are down the whole grid is scaled around the pinch point, following them 1:1.
+    // On release the grid switches to the nearest column count and the leftover scale eases back to 1.
+    var gridScale by remember { mutableFloatStateOf(1f) }
+
+    fun settleScale(from: Float) {
+        jobs.settle?.cancel()
+        jobs.settle = scope.launch {
+            animate(from, 1f, animationSpec = spring(dampingRatio = 1f, stiffness = 260f)) { v, _ -> gridScale = v }
+            gridScale = 1f
+        }
+    }
+
+    fun commit(newCols: Int, shownScale: Float) {
         val oldCols = localCols
         val anchor = findAnchor()
         localCols = newCols
         lastLocalChange = System.nanoTime()
-        lockUntil = lastLocalChange + 340_000_000L
         change(newCols)
-        // new cells are bigger/smaller than the old ones by oldCols/newCols: start from the old look, ease to the new size
-        jobs.fade?.cancel()
-        jobs.fade = scope.launch {
-            cellAnim.snapTo(newCols.toFloat() / oldCols)
-            cellAnim.animateTo(1f, tween(PINCH_ANIM_MS, easing = EmphasizedEasing))
-        }
+        // cells of the new layout are oldCols/newCols times the old size: start from exactly what the fingers left on screen
+        val start = shownScale * newCols / oldCols
+        gridScale = start
         if (anchor != null) {
             val (idx, fracY) = anchor
-            scope.launch {
-                withFrameNanos { }          // the grid has been recomposed with the new column count
-                val w = state.layoutInfo.viewportSize.width.toFloat()
-                val gap = with(density) { 2.dp.toPx() }
-                val cell = (w - gap * (newCols - 1)) / newCols
-                val top = pivot.y - fracY * cell
-                val padTop = with(density) { padding.calculateTopPadding().toPx() }
-                state.scrollToItem(idx, (padTop - top).roundToInt())
-            }
+            val w = state.layoutInfo.viewportSize.width.toFloat()
+            val gap = with(density) { 2.dp.toPx() }
+            val cell = (w - gap * (newCols - 1)) / newCols
+            val top = pivot.y - fracY * cell
+            val padTop = with(density) { padding.calculateTopPadding().toPx() }
+            state.requestScrollToItem(idx, (padTop - top).roundToInt())
         }
+        settleScale(start)
     }
 
     Box(Modifier.fillMaxSize().onGloballyPositioned { originPos.value = it.positionInRoot() }) {
@@ -339,34 +346,44 @@ fun GalleryGrid(
                 onStart = { c ->
                     jobs.settle?.cancel()
                     pinching = true
-                    animateOn = true
-                    acc = 1f
-                    pivot = c
+                    // grabbing the grid while it is still easing back: continue from where it is
+                    if (kotlin.math.abs(gridScale - 1f) < 0.02f) pivot = c
+                    acc = gridScale
                 },
                 onZoom = { z ->
-                    if (System.nanoTime() < lockUntil) {
-                        acc = 1f                              // still animating the last step
-                    } else {
-                        acc = (acc * z).coerceIn(0.3f, 3f)
-                        val c = localCols
-                        if (acc >= 1.22f && c > MIN_COLS) { acc = 1f; commit(c - 1) }          // pinch out: spread apart
-                        else if (acc <= 0.82f && c < MAX_COLS) { acc = 1f; commit(c + 1) }     // pinch in: gather together
+                    val c = localCols
+                    val lower = c.toFloat() / MAX_COLS
+                    val upper = c.toFloat() / MIN_COLS
+                    acc = (acc * z).coerceIn(lower * 0.5f, upper * 2f)
+                    gridScale = when {
+                        acc < lower -> lower + (acc - lower) * 0.25f      // already at the most columns: rubber band
+                        acc > upper -> upper + (acc - upper) * 0.25f      // already at the fewest columns: rubber band
+                        else -> acc
                     }
                 },
                 onEnd = {
                     pinching = false
-                    jobs.settle?.cancel()
-                    jobs.settle = scope.launch {
-                        delay(PINCH_ANIM_MS + 350L)           // let the last animation finish, then detach the item animators
-                        animateOn = false
-                    }
+                    val c = localCols
+                    val shown = acc.coerceIn(c.toFloat() / MAX_COLS, c.toFloat() / MIN_COLS)
+                    val n = (c / shown).roundToInt().coerceIn(MIN_COLS, MAX_COLS)
+                    if (n != c) commit(n, shown) else settleScale(gridScale)
                 },
             )
             .dragSelect(
                 state = state, scope = scope,
                 items = { mediaItems }, selected = { currentSelected }, onSetSelection = onSetSelection,
                 onHaptic = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
-            ),
+            )
+            .graphicsLayer {
+                val g = gridScale
+                if (g != 1f) {
+                    scaleX = g; scaleY = g
+                    transformOrigin = TransformOrigin(
+                        (pivot.x / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
+                        (pivot.y / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
+                    )
+                }
+            },
     ) {
         if (title != null) {
             item(key = "__title", span = { GridItemSpan(maxLineSpan) }, contentType = "title") { LargeTitle(title, subtitle) }
