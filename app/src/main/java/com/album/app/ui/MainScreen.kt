@@ -312,29 +312,29 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        tonalElevation = 6.dp,
+                        color = Color(0xFF2E7D32),
+                        contentColor = Color.White,
                         shadowElevation = 8.dp,
                     ) {
                         IconButton({ launchSender(MediaActions.trash(ctx, selItems, false)) }) {
                             Icon(
                                 Icons.Outlined.Restore,
                                 contentDescription = stringResource(R.string.restore),
-                                tint = Color(0xFF2E7D32),
+                                tint = Color.White,
                             )
                         }
                     }
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        tonalElevation = 6.dp,
+                        color = Color(0xFFC62828),
+                        contentColor = Color.White,
                         shadowElevation = 8.dp,
                     ) {
                         IconButton({ launchSender(MediaActions.deleteForever(ctx, selItems)) }) {
                             Icon(
                                 Icons.Outlined.DeleteForever,
                                 contentDescription = stringResource(R.string.delete_forever),
-                                tint = Color(0xFFC62828),
+                                tint = Color.White,
                             )
                         }
                     }
