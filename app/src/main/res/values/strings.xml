@@ -155,4 +155,10 @@
     <string name="perm_allowed">Allowed</string>
     <string name="btn_continue">Continue</string>
     <string name="credit_by">Designed and developed by</string>
+    <string name="info_phone">Phone</string>
+    <string name="info_camera">Camera</string>
+    <string name="info_location">Location</string>
+    <string name="info_flash">Flash</string>
+    <string name="info_flash_on">Flash fired</string>
+    <string name="info_video">Video</string>
 </resources>

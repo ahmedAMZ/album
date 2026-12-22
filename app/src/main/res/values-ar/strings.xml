@@ -155,4 +155,10 @@
     <string name="perm_allowed">تم السماح</string>
     <string name="btn_continue">متابعة</string>
     <string name="credit_by">تصميم وتطوير</string>
+    <string name="info_phone">الهاتف</string>
+    <string name="info_camera">الكاميرا</string>
+    <string name="info_location">الموقع</string>
+    <string name="info_flash">الفلاش</string>
+    <string name="info_flash_on">تم استخدام الفلاش</string>
+    <string name="info_video">الفيديو</string>
 </resources>

@@ -20,6 +20,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import com.album.app.util.MediaInfo
+import com.album.app.util.MediaDetails
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -244,7 +251,7 @@ fun ViewerScreen(
         }
     }
 
-    if (info) InfoSheet(cur) { info = false }
+    InfoPanel(info, cur) { info = false }
 
     if (renaming) {
         var text by remember(cur.id) { mutableStateOf(cur.name) }
@@ -455,31 +462,113 @@ private fun ViewerPage(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Details panel. A plain overlay (not a ModalBottomSheet): the dimmer fades in while the panel glides up with the same
+ * soft curve as the viewer itself, so it never "jumps" into place. Drag the handle down, tap outside or press back to close.
+ */
 @Composable
-private fun InfoSheet(m: Media, onDismiss: () -> Unit) {
+private fun InfoPanel(visible: Boolean, m: Media, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text(stringResource(R.string.details), style = MaterialTheme.typography.titleLarge)
-            InfoRow(R.string.name, m.name)
-            InfoRow(R.string.date, DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(m.dateTaken)))
-            InfoRow(R.string.size, Formatter.formatShortFileSize(ctx, m.size))
-            if (m.width > 0) InfoRow(R.string.dimensions, "${m.width} × ${m.height}")
-            if (m.isVideo) InfoRow(R.string.duration, formatDuration(m.durationMs))
-            InfoRow(R.string.folder, m.bucketName)
-            InfoRow(R.string.path, m.path)
+    BackHandler(enabled = visible, onBack = onDismiss)
+    val panelScope = rememberCoroutineScope()
+    var drag by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(visible) { if (!visible) { delay(350); drag = 0f } }
+    var details by remember(m.id) { mutableStateOf<MediaDetails?>(null) }
+    LaunchedEffect(visible, m.id) { if (visible && details == null) details = MediaInfo.load(ctx, m) }
+
+    AnimatedVisibility(visible, enter = fadeIn(tween(260)), exit = fadeOut(tween(220))) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f))
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { onDismiss() },
+        )
+    }
+    AnimatedVisibility(
+        visible, Modifier.fillMaxSize(),
+        enter = slideInVertically(tween(380, easing = ViewerEasing)) { it },
+        exit = slideOutVertically(tween(280, easing = ViewerEasing)) { it },
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            Surface(
+                Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.82f).dp)
+                    .offset { IntOffset(0, drag.roundToInt()) }
+                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {},
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                tonalElevation = 3.dp,
+            ) {
+                Column(Modifier.navigationBarsPadding()) {
+                    Box(
+                        Modifier.fillMaxWidth().pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onVerticalDrag = { _, d -> drag = (drag + d).coerceAtLeast(0f) },
+                                onDragEnd = { if (drag > 140f) onDismiss() else panelScope.launch { animate(drag, 0f) { v, _ -> drag = v } } },
+                                onDragCancel = { panelScope.launch { animate(drag, 0f) { v, _ -> drag = v } } },
+                            )
+                        }.padding(vertical = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant))
+                    }
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 28.dp).animateContentSize(),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        Text(m.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val d = details
+                        InfoRow(Icons.Outlined.CalendarMonth, R.string.date,
+                            DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.SHORT).format(Date(m.dateTaken)))
+                        d?.phone?.let { InfoRow(Icons.Outlined.PhoneAndroid, R.string.info_phone, it) }
+                        if (d != null && (d.shooting != null || d.lens != null)) {
+                            InfoRow(
+                                Icons.Outlined.PhotoCamera, R.string.info_camera, d.shooting ?: d.lens.orEmpty(),
+                                secondary = if (d.shooting != null) d.lens else null,
+                            )
+                        }
+                        if (d != null && d.flash) InfoRow(Icons.Outlined.FlashOn, R.string.info_flash, stringResource(R.string.info_flash_on))
+                        val lat = d?.lat
+                        val lon = d?.lon
+                        if (d != null && lat != null && lon != null) {
+                            val coords = String.format(java.util.Locale.US, "%.5f, %.5f", lat, lon)
+                            InfoRow(
+                                Icons.Outlined.LocationOn, R.string.info_location, d.place ?: coords,
+                                secondary = if (d.place != null) coords else null,
+                                onClick = {
+                                    val g = Uri.parse("geo:$lat,$lon?q=$lat,$lon")
+                                    try { ctx.startActivity(Intent(Intent.ACTION_VIEW, g)) } catch (_: Exception) {}
+                                },
+                            )
+                        }
+                        if (m.width > 0) {
+                            val mp = m.width.toLong() * m.height / 1_000_000.0
+                            InfoRow(
+                                Icons.Outlined.AspectRatio, R.string.dimensions,
+                                "${m.width} × ${m.height}" + if (!m.isVideo && mp >= 0.1) "  ·  ${String.format(java.util.Locale.US, "%.1f", mp)} MP" else "",
+                            )
+                        }
+                        if (m.isVideo) {
+                            InfoRow(Icons.Outlined.Timer, R.string.duration, formatDuration(m.durationMs))
+                            d?.videoInfo?.let { InfoRow(Icons.Outlined.Movie, R.string.info_video, it) }
+                        }
+                        InfoRow(Icons.Outlined.Storage, R.string.size, Formatter.formatShortFileSize(ctx, m.size))
+                        InfoRow(Icons.Outlined.Folder, R.string.folder, m.bucketName, secondary = m.path)
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun InfoRow(label: Int, value: String) {
-    Column {
-        Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyLarge)
+private fun InfoRow(icon: ImageVector, label: Int, value: String, secondary: String? = null, onClick: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(icon, stringResource(label), Modifier.padding(top = 2.dp).size(24.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text(value, style = MaterialTheme.typography.bodyLarge)
+            if (secondary != null) Text(secondary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
