@@ -413,8 +413,12 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                             Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null)
                         }
                         Text(formatDuration(pos), style = MaterialTheme.typography.labelMedium)
-                        Slider(Modifier.weight(1f), value = pos.coerceIn(0L, dur.coerceAtLeast(1L)).toFloat(),
-                            onValueChange = { exo.seekTo(it.toLong()) }, valueRange = 0f..dur.coerceAtLeast(1L).toFloat())
+                        Slider(
+                            value = pos.coerceIn(0L, dur.coerceAtLeast(1L)).toFloat(),
+                            modifier = Modifier.weight(1f),
+                            onValueChange = { exo.seekTo(it.toLong()) },
+                            valueRange = 0f..dur.coerceAtLeast(1L).toFloat()
+                        )
                         Text(formatDuration(dur), style = MaterialTheme.typography.labelMedium)
                     }
                     TrimTimeline(thumbs, dur, trimStart, trimEnd, pos,
