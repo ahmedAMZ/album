@@ -123,6 +123,10 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
 
             val exo = remember {
                 ExoPlayer.Builder(ctx).build().apply {
+                    // Media3 must initialize its video-effects pipeline before prepare().
+                    // The editor changes this list while playing, but the first call must
+                    // happen before the media is prepared (an empty list is a valid baseline).
+                    setVideoEffects(emptyList<Effect>())
                     setMediaItem(MediaItem.fromUri(media.uri))
                     prepare()
                     playWhenReady = true
@@ -192,9 +196,9 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
             // Live preview of colours / filter, speed and volume.
             val gl = VideoColor.glMatrix(ed)
             LaunchedEffect(gl?.contentHashCode()) {
-                try {
-                    exo.setVideoEffects(if (gl != null) listOf<Effect>(StaticRgbMatrix(gl)) else emptyList<Effect>())
-                } catch (_: Throwable) {}
+                // The effects pipeline was initialized before prepare(); subsequent calls
+                // safely replace the live preview matrix as the user edits the image.
+                exo.setVideoEffects(if (gl != null) listOf<Effect>(StaticRgbMatrix(gl)) else emptyList<Effect>())
             }
             LaunchedEffect(ed.speed) { exo.setPlaybackSpeed(ed.speed) }
             LaunchedEffect(ed.mute, ed.volume) { exo.volume = if (ed.mute) 0f else min(1f, ed.volume) }
