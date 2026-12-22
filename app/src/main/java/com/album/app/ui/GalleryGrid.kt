@@ -304,6 +304,17 @@ fun GalleryGrid(
     // On release the grid switches to the nearest column count and the leftover scale eases back to 1.
     var gridScale by remember { mutableFloatStateOf(1f) }
 
+    // Top-left of every visible thumbnail in grid coordinates. Only evaluated while zooming (scale != 1), so normal
+    // scrolling never touches layoutInfo through this.
+    val cellOrigins by remember(state) {
+        derivedStateOf {
+            if (gridScale == 1f) emptyMap<Any, Offset>() else {
+                val shift = -state.layoutInfo.viewportStartOffset
+                state.layoutInfo.visibleItemsInfo.associate { it.key to Offset(it.offset.x.toFloat(), (it.offset.y + shift).toFloat()) }
+            }
+        }
+    }
+
     fun settleScale(from: Float) {
         jobs.settle?.cancel()
         jobs.settle = scope.launch {
@@ -373,17 +384,7 @@ fun GalleryGrid(
                 state = state, scope = scope,
                 items = { mediaItems }, selected = { currentSelected }, onSetSelection = onSetSelection,
                 onHaptic = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
-            )
-            .graphicsLayer {
-                val g = gridScale
-                if (g != 1f) {
-                    scaleX = g; scaleY = g
-                    transformOrigin = TransformOrigin(
-                        (pivot.x / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
-                        (pivot.y / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
-                    )
-                }
-            },
+            ),
     ) {
         if (title != null) {
             item(key = "__title", span = { GridItemSpan(maxLineSpan) }, contentType = "title") { LargeTitle(title, subtitle) }
@@ -414,7 +415,7 @@ fun GalleryGrid(
                     m = e.media, origin = origin,
                     selected = e.media.id in selected, number = selNumbers[e.media.id] ?: 0, selecting = selecting,
                     onClick = { onClick(e.media) },
-                    cellScale = { cellAnim.value },
+                    zoom = { gridScale }, cellOrigin = { cellOrigins[e.key] }, pivot = { pivot },
                     modifier = if (animateOn) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = pinchPlacement) else Modifier,
                 )
             }
@@ -524,7 +525,7 @@ private fun BoxScope.FastScroller(state: LazyGridState, padding: PaddingValues, 
 @Composable
 private fun MediaCell(
     m: Media, origin: String, selected: Boolean, number: Int, selecting: Boolean,
-    onClick: () -> Unit, cellScale: () -> Float, modifier: Modifier,
+    onClick: () -> Unit, zoom: () -> Float, cellOrigin: () -> Offset?, pivot: () -> Offset, modifier: Modifier,
 ) {
     val pad by animateDpAsState(if (selected) 12.dp else 0.dp, label = "selPad")
     val registry = LocalCellRegistry.current
@@ -533,10 +534,16 @@ private fun MediaCell(
         modifier
             .graphicsLayer {
                 alpha = if (registry?.hiddenKey == hideKey) 0f else 1f
-                val f = cellScale()
-                if (f != 1f) {                       // pinch: this thumbnail grows/shrinks from its own top-left corner
+                val f = zoom()
+                val c = if (f != 1f) cellOrigin() else null
+                if (c != null) {
+                    // pinch: scale this thumbnail about the fingers' centre (not about itself), so the thumbnails move
+                    // together towards / away from that point while the titles and headers stay where they are
+                    val p = pivot()
                     scaleX = f; scaleY = f
                     transformOrigin = TransformOrigin(0f, 0f)
+                    translationX = (1f - f) * (p.x - c.x)
+                    translationY = (1f - f) * (p.y - c.y)
                 }
             }
             .aspectRatio(1f)

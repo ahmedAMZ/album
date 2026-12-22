@@ -23,6 +23,7 @@ data class MediaDetails(
     val videoInfo: String? = null,    // "30 fps · 17.2 Mbps"
 )
 
+@Suppress("DEPRECATION")
 object MediaInfo {
     suspend fun load(ctx: Context, m: Media): MediaDetails = withContext(Dispatchers.IO) {
         var d = if (m.isVideo) video(ctx, m) else image(ctx, m)
@@ -46,14 +47,14 @@ object MediaInfo {
         exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, 0.0).takeIf { it > 0 }?.let {
             parts += if (it < 1) "1/${(1 / it).roundToInt()} s" else trim(it) + " s"
         }
-        exif.getAttributeInt(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, 0).takeIf { it > 0 }?.let { parts += "ISO $it" }
+        exif.getAttributeInt(ExifInterface.TAG_ISO_SPEED_RATINGS, 0).takeIf { it > 0 }?.let { parts += "ISO $it" }
         exif.getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH, 0.0).takeIf { it > 0 }?.let { parts += trim(it) + " mm" }
         val flash = exif.getAttributeInt(ExifInterface.TAG_FLASH, 0) and 1 == 1
         val ll = FloatArray(2)
         val has = try { exif.getLatLong(ll) } catch (_: Exception) { false }
         return MediaDetails(
             phone = phone,
-            lens = exif.getAttribute(ExifInterface.TAG_LENS_MODEL)?.trim()?.ifBlank { null },
+            lens = exif.getAttribute("LensModel")?.trim()?.ifBlank { null },
             shooting = parts.joinToString("  ·  ").ifBlank { null },
             flash = flash,
             lat = if (has) ll[0].toDouble() else null, lon = if (has) ll[1].toDouble() else null,

@@ -280,6 +280,8 @@ fun ViewerScreen(
         val item = cur
         TransferDialog(
             move = mv, count = 1, albumDirs = albumDirs,
+            topInset = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding(),
+            bottomInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding(),
             onConfirm = { dest ->
                 transfer = null
                 scope.launch {

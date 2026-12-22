@@ -309,7 +309,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
 
     transferMove?.let { mv ->
         TransferDialog(
-            move = mv, count = selItems.size, albumDirs = albumDirs,
+            move = mv, count = selItems.size, albumDirs = albumDirs, topInset = topInset, bottomInset = bottomInset,
             onConfirm = { dest ->
                 transferMove = null
                 val items = selItems

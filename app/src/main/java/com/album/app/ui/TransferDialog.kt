@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -28,7 +29,10 @@ import java.io.File
 
 /** Full-screen folder browser: pick a storage or album, drill into sub-folders, create folders, then move/copy here. */
 @Composable
-fun TransferDialog(move: Boolean, count: Int, albumDirs: List<File>, onConfirm: (File) -> Unit, onDismiss: () -> Unit) {
+fun TransferDialog(
+    move: Boolean, count: Int, albumDirs: List<File>, topInset: Dp, bottomInset: Dp,
+    onConfirm: (File) -> Unit, onDismiss: () -> Unit,
+) {
     val ctx = LocalContext.current
     val volumes = remember { FileOps.volumes(ctx) }
     var dir by remember { mutableStateOf<File?>(null) }
@@ -53,7 +57,7 @@ fun TransferDialog(move: Boolean, count: Int, albumDirs: List<File>, onConfirm: 
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().systemBarsPadding()) {
+            Column(Modifier.fillMaxSize().padding(top = topInset, bottom = bottomInset)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ if (dir != null) goUp() else onDismiss() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
