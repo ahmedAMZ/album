@@ -199,6 +199,29 @@ class StaticRgbMatrix(private val glMatrix: FloatArray) : RgbMatrix {
     override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray = glMatrix
 }
 
+/** A stable effect instance whose matrix can be updated without rebuilding Media3's GL pipeline. */
+@androidx.annotation.OptIn(UnstableApi::class)
+class MutableRgbMatrix : RgbMatrix {
+    @Volatile
+    private var current = floatArrayOf(
+        1f, 0f, 0f, 0f,
+        0f, 1f, 0f, 0f,
+        0f, 0f, 1f, 0f,
+        0f, 0f, 0f, 1f,
+    )
+
+    fun update(matrix: FloatArray?) {
+        current = matrix?.copyOf() ?: floatArrayOf(
+            1f, 0f, 0f, 0f,
+            0f, 1f, 0f, 0f,
+            0f, 0f, 1f, 0f,
+            0f, 0f, 0f, 1f,
+        )
+    }
+
+    override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray = current
+}
+
 /** Colour matrix that also fades the picture in and out (to black), used for the export. */
 @androidx.annotation.OptIn(UnstableApi::class)
 class FadingRgbMatrix(

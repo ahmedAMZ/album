@@ -67,7 +67,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.album.app.R
 import com.album.app.data.Media
-import com.album.app.util.StaticRgbMatrix
+import com.album.app.util.MutableRgbMatrix
 import com.album.app.util.VideoColor
 import com.album.app.util.VideoEdits
 import com.album.app.util.VideoExport
@@ -121,12 +121,13 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
             val scope = rememberCoroutineScope()
             val density = LocalDensity.current
 
+            // Keep one effect instance for the lifetime of the player. Replacing the effects
+            // list for every slider tick forces Media3 to rebuild its GL processing chain and
+            // can stall playback. Only the matrix data is changed while the video is running.
+            val liveColorMatrix = remember { MutableRgbMatrix() }
             val exo = remember {
                 ExoPlayer.Builder(ctx).build().apply {
-                    // Media3 must initialize its video-effects pipeline before prepare().
-                    // The editor changes this list while playing, but the first call must
-                    // happen before the media is prepared (an empty list is a valid baseline).
-                    setVideoEffects(emptyList<Effect>())
+                    setVideoEffects(listOf<Effect>(liveColorMatrix))
                     setMediaItem(MediaItem.fromUri(media.uri))
                     prepare()
                     playWhenReady = true
@@ -193,12 +194,11 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                     delay(250)
                 }
             }
-            // Live preview of colours / filter, speed and volume.
+            // Live preview: update the existing matrix only. Do not call setVideoEffects()
+            // from slider changes because that can recreate the GL pipeline and freeze playback.
             val gl = VideoColor.glMatrix(ed)
             LaunchedEffect(gl?.contentHashCode()) {
-                // The effects pipeline was initialized before prepare(); subsequent calls
-                // safely replace the live preview matrix as the user edits the image.
-                exo.setVideoEffects(if (gl != null) listOf<Effect>(StaticRgbMatrix(gl)) else emptyList<Effect>())
+                liveColorMatrix.update(gl)
             }
             LaunchedEffect(ed.speed) { exo.setPlaybackSpeed(ed.speed) }
             LaunchedEffect(ed.mute, ed.volume) { exo.volume = if (ed.mute) 0f else min(1f, ed.volume) }
