@@ -217,5 +217,5 @@ fun Annotated.cropped(r: FloatArray): Annotated {
 
 suspend fun loadEditBitmap(ctx: Context, uri: Uri, maxSide: Int = 3072): Bitmap = withContext(Dispatchers.IO) {
     // BitmapFactory ignores EXIF, so rotation AND mirroring are applied explicitly (front-camera mirrored photos).
-    ExifUtil.decodeOriented(ctx, uri, maxSide) ?: throw IllegalStateException("decode failed")
+    ExifUtil.decodeDisplay(ctx, uri, maxSide) ?: throw IllegalStateException("decode failed")
 }

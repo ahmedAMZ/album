@@ -1,6 +1,7 @@
 package com.album.app.util
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.util.Size
@@ -46,7 +47,7 @@ class FullKeyer : Keyer<FullKey> {
 
 class FullFetcher(private val ctx: Context, private val data: FullKey) : Fetcher {
     override suspend fun fetch(): FetchResult {
-        val bmp = withContext(Dispatchers.IO) { ExifUtil.decodeOriented(ctx, data.uri, data.px) }
+        val bmp = withContext(Dispatchers.IO) { ExifUtil.decodeDisplay(ctx, data.uri, data.px) }
             ?: throw IllegalStateException("decode failed")
         return DrawableResult(BitmapDrawable(ctx.resources, bmp), isSampled = true, dataSource = DataSource.DISK)
     }
@@ -79,6 +80,15 @@ class ThumbFetcher(private val ctx: Context, private val data: ThumbKey) : Fetch
     }
 
     companion object {
+        /** The thumbnail the grid shows for [uri] (same decision as [fetch]), used as the reference for the viewer. */
+        fun reference(ctx: Context, uri: Uri, px: Int): Bitmap? = try {
+            val isImage = ctx.contentResolver.getType(uri)?.startsWith("image/") == true
+            val own = if (isImage && ExifUtil.isFlipped(ExifUtil.orientation(ctx, uri))) ExifUtil.decodeOriented(ctx, uri, px) else null
+            own ?: ctx.contentResolver.loadThumbnail(uri, Size(px, px), null)
+        } catch (_: Throwable) {
+            null
+        }
+
         private val flipCache = java.util.concurrent.ConcurrentHashMap<Uri, Boolean>()
     }
 

@@ -120,7 +120,7 @@ object FileOps {
         var tmp: File? = null
         try {
             val file = File(m.path)
-            val bmp = com.album.app.util.ExifUtil.decodeOriented(ctx, m.uri, 100000) ?: return@withContext false
+            val bmp = com.album.app.util.ExifUtil.decodeDisplay(ctx, m.uri, 100000) ?: return@withContext false
             val mx = android.graphics.Matrix().apply { postRotate(degrees.toFloat()) }
             val out = android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, mx, true)
             val jpeg = m.mime.contains("jpeg") || m.mime.contains("jpg")
