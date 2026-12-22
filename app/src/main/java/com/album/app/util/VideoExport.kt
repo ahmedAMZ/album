@@ -14,6 +14,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Crop
 import androidx.media3.effect.RgbMatrix
 import androidx.media3.effect.ScaleAndRotateTransformation
+import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
@@ -409,16 +410,22 @@ object VideoExport {
         val needAudio = e.volume != 1f || e.denoise > 0 || fadeIn > 0 || fadeOut > 0
         if (!e.mute && needAudio) audio.add(VoiceCleanProcessor(e.volume, e.denoise, fadeIn, fadeOut, outUs))
 
-        val builder = EditedMediaItem.Builder(item)
+        // Media3 1.5.0 does not expose EditedMediaItem.Builder.setSpeed().
+        // Apply the speed curve as a video effect instead.
+        if (speed != 1f) {
+            video.add(
+                SpeedChangeEffect(
+                    object : SpeedProvider {
+                        override fun getSpeed(timeUs: Long): Float = speed
+                        override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = C.TIME_UNSET
+                    }
+                )
+            )
+        }
+        val edited = EditedMediaItem.Builder(item)
             .setRemoveAudio(e.mute)
             .setEffects(Effects(audio, video))
-        if (speed != 1f) {
-            builder.setSpeed(object : SpeedProvider {
-                override fun getSpeed(timeUs: Long): Float = speed
-                override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = C.TIME_UNSET
-            })
-        }
-        val edited = builder.build()
+            .build()
 
         val transformer = Transformer.Builder(ctx)
             .setVideoMimeType(MimeTypes.VIDEO_H264)
