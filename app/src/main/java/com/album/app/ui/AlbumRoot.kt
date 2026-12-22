@@ -166,7 +166,7 @@ fun AlbumRoot(vm: MainViewModel) {
                     ViewerScreen(
                         vm, req, ready = !heroOn,
                         onClose = { close(0f) }, onDragClose = { close(it) },
-                        onCurrent = { currentId = it }, onEdit = { editing = it },
+                        onCurrent = { currentId = it }, onEdit = { editing = it }, editorOpen = editing != null,
                     )
                 }
                 if (heroOn) {
@@ -188,7 +188,8 @@ fun AlbumRoot(vm: MainViewModel) {
                 exit = fadeOut(tween(120)),
             ) {
                 editing?.let { m ->
-                    EditorScreen(m, onClose = { editing = null }, onSaved = { editing = null; vm.refresh() })
+                    if (m.isVideo) VideoEditorScreen(m, onClose = { editing = null }, onSaved = { editing = null; vm.refresh() })
+                    else EditorScreen(m, onClose = { editing = null }, onSaved = { editing = null; vm.refresh() })
                 }
             }
         }

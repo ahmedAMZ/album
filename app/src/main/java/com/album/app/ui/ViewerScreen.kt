@@ -85,7 +85,7 @@ import kotlin.math.roundToInt
 @Composable
 fun ViewerScreen(
     vm: MainViewModel, req: ViewerRequest, ready: Boolean, onClose: () -> Unit, onDragClose: (Float) -> Unit,
-    onCurrent: (Long) -> Unit, onEdit: (Media) -> Unit,
+    onCurrent: (Long) -> Unit, onEdit: (Media) -> Unit, editorOpen: Boolean = false,
 ) {
     val ctx = LocalContext.current
     val byId by vm.byId.collectAsStateWithLifecycle()
@@ -165,7 +165,7 @@ fun ViewerScreen(
             ViewerPage(
                 m = m, settled = ready,
                 onTap = { chrome = !chrome }, active = pager.settledPage == i, chrome = chrome, onControls = { v -> chrome = v },
-                onSwipeUp = { info = true }, onDismiss = onDragClose, rotateEnabled = true,   // two-finger rotation is always on and auto-saved
+                onSwipeUp = { info = true }, onDismiss = onDragClose, rotateEnabled = true, paused = editorOpen,   // two-finger rotation is always on and auto-saved
                 onRotated = { deg ->
                     if (!FileOps.hasAccess()) {
                         Toast.makeText(ctx, ctx.getString(R.string.access_body), Toast.LENGTH_LONG).show()
@@ -217,7 +217,7 @@ fun ViewerScreen(
                         BarButton(if (cur.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, R.string.favorite) {
                             launchSender(MediaActions.favorite(ctx, listOf(cur), !cur.isFavorite))
                         }
-                        if (!cur.isVideo) BarButton(Icons.Outlined.Edit, R.string.edit) { onEdit(cur) }
+                        BarButton(Icons.Outlined.Edit, R.string.edit) { onEdit(cur) }
                         BarButton(Icons.Outlined.Delete, R.string.delete) { launchRemoving(MediaActions.trash(ctx, listOf(cur), true)) }
                                         Box {
                     IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more)) }
@@ -317,7 +317,7 @@ private fun BarButton(icon: ImageVector, label: Int, onClick: () -> Unit) {
 @Composable
 private fun ViewerPage(
     m: Media, settled: Boolean, onTap: () -> Unit, active: Boolean, chrome: Boolean, onControls: (Boolean) -> Unit, onSwipeUp: () -> Unit, onDismiss: (Float) -> Unit,
-    rotateEnabled: Boolean, onRotated: suspend (Int) -> Boolean,
+    rotateEnabled: Boolean, paused: Boolean = false, onRotated: suspend (Int) -> Boolean,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -446,7 +446,7 @@ private fun ViewerPage(
             LaunchedEffect(active) {
                 if (active) { delay(VIEWER_ANIM_MS + 60L); ready = true } else ready = false
             }
-            if (ready) VideoPlayerScreen(m, chrome, onControls) { onDismiss(0f) }
+            if (ready) VideoPlayerScreen(m, chrome, onControls, onSwipeUp, paused) { onDismiss(0f) }
         } else {
             // Work out (once per picture, then remembered) whether it must be shown mirrored, in the background while the
             // open animation runs, so the big decode that follows is just a decode and does not hitch the screen.

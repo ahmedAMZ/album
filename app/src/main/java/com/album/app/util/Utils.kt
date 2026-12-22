@@ -67,6 +67,29 @@ fun saveJpeg(ctx: Context, bmp: Bitmap, name: String, dateTaken: Long? = null): 
     return ok
 }
 
+/** Copies an exported video file into Movies/Album (as a NEW video), keeping the original capture date. */
+fun saveVideoCopy(ctx: Context, file: java.io.File, name: String, dateTaken: Long?): Boolean {
+    val r = ctx.contentResolver
+    val v = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+        put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Album")
+        put(MediaStore.MediaColumns.IS_PENDING, 1)
+        if (dateTaken != null) put(MediaStore.MediaColumns.DATE_TAKEN, dateTaken)
+    }
+    val uri = r.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v) ?: return false
+    val ok = try {
+        r.openOutputStream(uri)?.use { o -> file.inputStream().use { it.copyTo(o, 256 * 1024) }; true } ?: false
+    } catch (_: Exception) {
+        false
+    }
+    if (!ok) { try { r.delete(uri, null, null) } catch (_: Exception) {}; return false }
+    v.clear()
+    v.put(MediaStore.MediaColumns.IS_PENDING, 0)
+    r.update(uri, v, null, null)
+    return true
+}
+
 /** Returns a function that launches a MediaStore consent dialog and calls [onOk] when the user accepts. */
 @Composable
 fun rememberIntentSenderLauncher(onOk: () -> Unit): (IntentSender) -> Unit {

@@ -143,7 +143,19 @@ object ExifUtil {
         val v = pickMirror(ctx, uri, orientation(ctx, uri), ThumbFetcher.reference(ctx, uri, 128))
         choice[key] = v
         prefs.edit().putBoolean(key, v).apply()
+        // The picture has just been found to need a correction: every copy of it that was cached BEFORE this decision
+        // (thumbnail, preview, full size) is stale. A new version number makes all of them reload with the correction,
+        // so the viewer never shows the old copy for a moment and then swaps to the corrected one.
+        if (v) try { ImageVersion.bump(android.content.ContentUris.parseId(uri)) } catch (_: Throwable) {}
         return v
+    }
+
+    /** The remembered decision, or null if this picture has not been examined yet. Never does any decoding. */
+    fun peekMirror(ctx: Context, uri: Uri): Boolean? {
+        val key = choiceKey(ctx, uri)
+        choice[key]?.let { return it }
+        val prefs = choicePrefs(ctx)
+        return if (prefs.contains(key)) prefs.getBoolean(key, false).also { choice[key] = it } else null
     }
 
     /** After the app itself rewrote the file (pixels baked in) the new file needs no extra mirroring. */

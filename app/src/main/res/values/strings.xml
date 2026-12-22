@@ -164,4 +164,15 @@
     <string name="info_video">Video</string>
     <string name="folder_delete_title">Delete selected folders?</string>
     <string name="folder_delete_body">All %1$d items in the selected folders will be moved to the trash.</string>
+    <string name="ve_title">Edit video</string>
+    <string name="ve_trim">Trim</string>
+    <string name="ve_rotate">Rotate</string>
+    <string name="ve_mirror">Mirror</string>
+    <string name="ve_mute">Mute</string>
+    <string name="ve_crop">Crop</string>
+    <string name="ve_original">Original</string>
+    <string name="ve_saving">Saving video… %1$d%%</string>
+    <string name="ve_failed">Could not save the video</string>
+    <string name="ve_saved">Saved as a new video</string>
+    <string name="ve_other_apps">Other video editors on this phone</string>
 </resources>

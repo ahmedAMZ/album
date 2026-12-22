@@ -56,7 +56,9 @@ import kotlin.math.roundToInt
 private data class Hud(val icon: ImageVector?, val text: String)
 
 @Composable
-fun VideoPlayerScreen(media: Media, controls: Boolean, onControls: (Boolean) -> Unit, onClose: () -> Unit) {
+fun VideoPlayerScreen(
+    media: Media, controls: Boolean, onControls: (Boolean) -> Unit, onInfo: () -> Unit, paused: Boolean, onClose: () -> Unit,
+) {
     val ctx = LocalContext.current
     val activity = remember { ctx.findActivity() }
     val view = LocalView.current
@@ -111,6 +113,7 @@ fun VideoPlayerScreen(media: Media, controls: Boolean, onControls: (Boolean) -> 
     LaunchedEffect(player) { while (true) { pos = player.currentPosition; delay(250) } }
     LaunchedEffect(controls, playing, scrub) { if (controls && playing && scrub == null) { delay(3500); onControls(false) } }
     LaunchedEffect(hud) { if (hud != null) { delay(900); hud = null } }
+    LaunchedEffect(paused) { if (paused) player.pause() }
     BackHandler { if (!locked) onClose() }
 
     fun curBrightness(): Float {
@@ -157,8 +160,9 @@ fun VideoPlayerScreen(media: Media, controls: Boolean, onControls: (Boolean) -> 
             }
             .pointerInput(locked) {
                 if (locked) return@pointerInput
-                // Three vertical zones: left = brightness, right = volume, middle = swipe DOWN to close the player.
-                var zone = 0            // 0 brightness, 1 volume, 2 close
+                // Three vertical zones: left = brightness, right = volume, middle = swipe UP for the video's properties card
+                // (swipe down on the card hides it), swipe DOWN with no card to close.
+                var zone = 0            // 0 brightness, 1 volume, 2 middle
                 var start = 0f
                 var acc = 0f
                 var closeDy = 0f
@@ -173,7 +177,12 @@ fun VideoPlayerScreen(media: Media, controls: Boolean, onControls: (Boolean) -> 
                         closeDy = 0f
                         if (zone == 0) start = curBrightness() else if (zone == 1) start = curVolume()
                     },
-                    onDragEnd = { if (zone == 2 && closeDy > size.height * 0.1f) onClose() },
+                    onDragEnd = {
+                        if (zone == 2) {
+                            if (closeDy < -size.height * 0.08f) onInfo()
+                            else if (closeDy > size.height * 0.1f) onClose()
+                        }
+                    },
                     onVerticalDrag = { _, dy ->
                         if (zone == 2) {
                             closeDy += dy

@@ -164,4 +164,15 @@
     <string name="info_video">الفيديو</string>
     <string name="folder_delete_title">حذف المجلدات المحددة؟</string>
     <string name="folder_delete_body">سيتم نقل كل العناصر (%1$d) الموجودة في المجلدات المحددة إلى سلة المحذوفات.</string>
+    <string name="ve_title">تعديل الفيديو</string>
+    <string name="ve_trim">قص</string>
+    <string name="ve_rotate">تدوير</string>
+    <string name="ve_mirror">قلب</string>
+    <string name="ve_mute">كتم الصوت</string>
+    <string name="ve_crop">اقتصاص</string>
+    <string name="ve_original">الأصلي</string>
+    <string name="ve_saving">جارٍ حفظ الفيديو… %1$d%%</string>
+    <string name="ve_failed">تعذّر حفظ الفيديو</string>
+    <string name="ve_saved">تم الحفظ كفيديو جديد</string>
+    <string name="ve_other_apps">برامج تعديل فيديو أخرى على هذا الهاتف</string>
 </resources>
