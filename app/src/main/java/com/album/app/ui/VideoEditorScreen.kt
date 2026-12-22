@@ -196,9 +196,19 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
             }
             // Live preview: update the existing matrix only. Do not call setVideoEffects()
             // from slider changes because that can recreate the GL pipeline and freeze playback.
+            // When playback is paused, however, the GL output may keep displaying its last
+            // rendered frame. After changing the matrix, request a frame at the current
+            // position so the paused preview is refreshed immediately (without requiring Play).
             val gl = VideoColor.glMatrix(ed)
             LaunchedEffect(gl?.contentHashCode()) {
                 liveColorMatrix.update(gl)
+                if (!exo.isPlaying && exo.playbackState == Player.STATE_READY) {
+                    // Coalesce rapid slider movements; only render the latest adjustment.
+                    delay(70)
+                    if (!exo.isPlaying && exo.playbackState == Player.STATE_READY) {
+                        exo.seekTo(exo.currentPosition.coerceAtLeast(0L))
+                    }
+                }
             }
             LaunchedEffect(ed.speed) { exo.setPlaybackSpeed(ed.speed) }
             LaunchedEffect(ed.mute, ed.volume) { exo.volume = if (ed.mute) 0f else min(1f, ed.volume) }
