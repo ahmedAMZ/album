@@ -2,7 +2,6 @@ package com.album.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.ui.geometry.Rect
@@ -300,48 +299,31 @@ fun GalleryGrid(
         return b.index to ((p.y - (b.offset.y + shift)) / b.size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
     }
 
-    // Live zoom: while the fingers are down the whole grid is scaled around the pinch point, following them 1:1.
-    // On release the grid switches to the nearest column count and the leftover scale eases back to 1.
-    var gridScale by remember { mutableFloatStateOf(1f) }
-
-    // Top-left of every visible thumbnail in grid coordinates. Only evaluated while zooming (scale != 1), so normal
-    // scrolling never touches layoutInfo through this.
-    val cellOrigins by remember(state) {
-        derivedStateOf {
-            if (gridScale == 1f) emptyMap<Any, Offset>() else {
-                val shift = -state.layoutInfo.viewportStartOffset
-                state.layoutInfo.visibleItemsInfo.associate { it.key to Offset(it.offset.x.toFloat(), (it.offset.y + shift).toFloat()) }
-            }
-        }
-    }
-
-    fun settleScale(from: Float) {
-        jobs.settle?.cancel()
-        jobs.settle = scope.launch {
-            animate(from, 1f, animationSpec = spring(dampingRatio = 1f, stiffness = 260f)) { v, _ -> gridScale = v }
-            gridScale = 1f
-        }
-    }
-
-    fun commit(newCols: Int, shownScale: Float) {
+    fun commit(newCols: Int) {
         val oldCols = localCols
         val anchor = findAnchor()
         localCols = newCols
         lastLocalChange = System.nanoTime()
+        lockUntil = lastLocalChange + 340_000_000L
         change(newCols)
-        // cells of the new layout are oldCols/newCols times the old size: start from exactly what the fingers left on screen
-        val start = shownScale * newCols / oldCols
-        gridScale = start
+        // new cells are bigger/smaller than the old ones by oldCols/newCols: start from the old look, ease to the new size
+        jobs.fade?.cancel()
+        jobs.fade = scope.launch {
+            cellAnim.snapTo(newCols.toFloat() / oldCols)
+            cellAnim.animateTo(1f, tween(PINCH_ANIM_MS, easing = EmphasizedEasing))
+        }
         if (anchor != null) {
             val (idx, fracY) = anchor
-            val w = state.layoutInfo.viewportSize.width.toFloat()
-            val gap = with(density) { 2.dp.toPx() }
-            val cell = (w - gap * (newCols - 1)) / newCols
-            val top = pivot.y - fracY * cell
-            val padTop = with(density) { padding.calculateTopPadding().toPx() }
-            state.requestScrollToItem(idx, (padTop - top).roundToInt())
+            scope.launch {
+                withFrameNanos { }          // the grid has been recomposed with the new column count
+                val w = state.layoutInfo.viewportSize.width.toFloat()
+                val gap = with(density) { 2.dp.toPx() }
+                val cell = (w - gap * (newCols - 1)) / newCols
+                val top = pivot.y - fracY * cell
+                val padTop = with(density) { padding.calculateTopPadding().toPx() }
+                state.scrollToItem(idx, (padTop - top).roundToInt())
+            }
         }
-        settleScale(start)
     }
 
     Box(Modifier.fillMaxSize().onGloballyPositioned { originPos.value = it.positionInRoot() }) {
@@ -357,27 +339,27 @@ fun GalleryGrid(
                 onStart = { c ->
                     jobs.settle?.cancel()
                     pinching = true
-                    // grabbing the grid while it is still easing back: continue from where it is
-                    if (kotlin.math.abs(gridScale - 1f) < 0.02f) pivot = c
-                    acc = gridScale
+                    animateOn = true
+                    acc = 1f
+                    pivot = c
                 },
                 onZoom = { z ->
-                    val c = localCols
-                    val lower = c.toFloat() / MAX_COLS
-                    val upper = c.toFloat() / MIN_COLS
-                    acc = (acc * z).coerceIn(lower * 0.5f, upper * 2f)
-                    gridScale = when {
-                        acc < lower -> lower + (acc - lower) * 0.25f      // already at the most columns: rubber band
-                        acc > upper -> upper + (acc - upper) * 0.25f      // already at the fewest columns: rubber band
-                        else -> acc
+                    if (System.nanoTime() < lockUntil) {
+                        acc = 1f                              // still animating the last step
+                    } else {
+                        acc = (acc * z).coerceIn(0.3f, 3f)
+                        val c = localCols
+                        if (acc >= 1.22f && c > MIN_COLS) { acc = 1f; commit(c - 1) }          // pinch out: spread apart
+                        else if (acc <= 0.82f && c < MAX_COLS) { acc = 1f; commit(c + 1) }     // pinch in: gather together
                     }
                 },
                 onEnd = {
                     pinching = false
-                    val c = localCols
-                    val shown = acc.coerceIn(c.toFloat() / MAX_COLS, c.toFloat() / MIN_COLS)
-                    val n = (c / shown).roundToInt().coerceIn(MIN_COLS, MAX_COLS)
-                    if (n != c) commit(n, shown) else settleScale(gridScale)
+                    jobs.settle?.cancel()
+                    jobs.settle = scope.launch {
+                        delay(PINCH_ANIM_MS + 350L)           // let the last animation finish, then detach the item animators
+                        animateOn = false
+                    }
                 },
             )
             .dragSelect(
@@ -415,7 +397,7 @@ fun GalleryGrid(
                     m = e.media, origin = origin,
                     selected = e.media.id in selected, number = selNumbers[e.media.id] ?: 0, selecting = selecting,
                     onClick = { onClick(e.media) },
-                    zoom = { gridScale }, cellOrigin = { cellOrigins[e.key] }, pivot = { pivot },
+                    cellScale = { cellAnim.value },
                     modifier = if (animateOn) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = pinchPlacement) else Modifier,
                 )
             }
@@ -525,7 +507,7 @@ private fun BoxScope.FastScroller(state: LazyGridState, padding: PaddingValues, 
 @Composable
 private fun MediaCell(
     m: Media, origin: String, selected: Boolean, number: Int, selecting: Boolean,
-    onClick: () -> Unit, zoom: () -> Float, cellOrigin: () -> Offset?, pivot: () -> Offset, modifier: Modifier,
+    onClick: () -> Unit, cellScale: () -> Float, modifier: Modifier,
 ) {
     val pad by animateDpAsState(if (selected) 12.dp else 0.dp, label = "selPad")
     val registry = LocalCellRegistry.current
@@ -534,16 +516,10 @@ private fun MediaCell(
         modifier
             .graphicsLayer {
                 alpha = if (registry?.hiddenKey == hideKey) 0f else 1f
-                val f = zoom()
-                val c = if (f != 1f) cellOrigin() else null
-                if (c != null) {
-                    // pinch: scale this thumbnail about the fingers' centre (not about itself), so the thumbnails move
-                    // together towards / away from that point while the titles and headers stay where they are
-                    val p = pivot()
+                val f = cellScale()
+                if (f != 1f) {                       // pinch: this thumbnail grows/shrinks from its own top-left corner
                     scaleX = f; scaleY = f
                     transformOrigin = TransformOrigin(0f, 0f)
-                    translationX = (1f - f) * (p.x - c.x)
-                    translationY = (1f - f) * (p.y - c.y)
                 }
             }
             .aspectRatio(1f)
