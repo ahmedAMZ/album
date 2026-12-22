@@ -62,13 +62,34 @@ import com.album.app.data.Media
 import com.album.app.util.ImageVersion
 import com.album.app.util.ThumbKey
 import com.album.app.util.formatDuration
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlin.math.hypot
 import kotlinx.coroutines.launch
 
 private class PinchJobs { var settle: Job? = null; var fade: Job? = null }
 
 const val PINCH_ANIM_MS = 320
 
-private val pinchPlacement = tween<androidx.compose.ui.unit.IntOffset>(PINCH_ANIM_MS, easing = EmphasizedEasing)
+/** Ripple: thumbnails nearest to the fingers start moving first, the farthest ones up to this much later. */
+const val RIPPLE_MAX_DELAY = 160
+private const val RIPPLE_TOTAL = PINCH_ANIM_MS + RIPPLE_MAX_DELAY
+
+/** Delay (ms) of one thumbnail = its distance from the pinch point (position in the grid BEFORE the change). */
+private fun rippleDelay(state: LazyGridState, key: Any, pivot: Offset): Int = Snapshot.withoutReadObservation {
+    val info = state.layoutInfo
+    val shift = -info.viewportStartOffset
+    val i = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return@withoutReadObservation 0
+    val cx = i.offset.x + i.size.width / 2f
+    val cy = i.offset.y + shift + i.size.height / 2f
+    (hypot(cx - pivot.x, cy - pivot.y) * 0.35f).toInt().coerceIn(0, RIPPLE_MAX_DELAY)
+}
+
+/** Size factor of a thumbnail during the ripple: starts at [from] (its old look), eases to 1 after its own delay. */
+private fun rippleScale(clock: Float, delayMs: Int, from: Float): Float {
+    val t = ((clock - delayMs) / PINCH_ANIM_MS).coerceIn(0f, 1f)
+    return from + (1f - from) * EmphasizedEasing.transform(t)
+}
 
 const val MIN_COLS = 2
 const val MAX_COLS = 8
@@ -274,7 +295,8 @@ fun GalleryGrid(
     var lockUntil by remember { mutableLongStateOf(0L) }
     var pivot by remember { mutableStateOf(Offset.Zero) }
     var acc by remember { mutableFloatStateOf(1f) }
-    val cellAnim = remember { Animatable(1f) }      // size factor of every thumbnail, eases back to 1
+    val cellAnim = remember { Animatable(RIPPLE_TOTAL.toFloat()) }   // ripple clock in ms (0 .. RIPPLE_TOTAL), rests at the end
+    var startFactor by remember { mutableFloatStateOf(1f) }        // old-size / new-size of a thumbnail at the start of the ripple
     val jobs = remember { PinchJobs() }
 
     LaunchedEffect(columns) {
@@ -304,13 +326,15 @@ fun GalleryGrid(
         val anchor = findAnchor()
         localCols = newCols
         lastLocalChange = System.nanoTime()
-        lockUntil = lastLocalChange + 340_000_000L
+        lockUntil = lastLocalChange + RIPPLE_TOTAL * 1_000_000L
         change(newCols)
-        // new cells are bigger/smaller than the old ones by oldCols/newCols: start from the old look, ease to the new size
+        // new cells are bigger/smaller than the old ones by oldCols/newCols: every thumbnail starts from its old look
+        // and eases to the new size, the ones near the fingers first (ripple)
         jobs.fade?.cancel()
         jobs.fade = scope.launch {
-            cellAnim.snapTo(newCols.toFloat() / oldCols)
-            cellAnim.animateTo(1f, tween(PINCH_ANIM_MS, easing = EmphasizedEasing))
+            startFactor = newCols.toFloat() / oldCols
+            cellAnim.snapTo(0f)
+            cellAnim.animateTo(RIPPLE_TOTAL.toFloat(), tween(RIPPLE_TOTAL, easing = LinearEasing))
         }
         if (anchor != null) {
             val (idx, fracY) = anchor
@@ -390,16 +414,25 @@ fun GalleryGrid(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
-                    modifier = (if (animateOn) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = pinchPlacement) else Modifier)
-                        .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
                 )
-                is Entry.Item -> MediaCell(
-                    m = e.media, origin = origin,
-                    selected = e.media.id in selected, number = selNumbers[e.media.id] ?: 0, selecting = selecting,
-                    onClick = { onClick(e.media) },
-                    cellScale = { cellAnim.value },
-                    modifier = if (animateOn) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = pinchPlacement) else Modifier,
-                )
+                is Entry.Item -> {
+                    @Suppress("UNUSED_VARIABLE") val colsNow = localCols   // re-evaluate the delay after every column change
+                    val delayMs = if (animateOn) rippleDelay(state, e.key, pivot) else 0
+                    MediaCell(
+                        m = e.media, origin = origin,
+                        selected = e.media.id in selected, number = selNumbers[e.media.id] ?: 0, selecting = selecting,
+                        onClick = { onClick(e.media) },
+                        cellScale = { rippleScale(cellAnim.value, delayMs, startFactor) },
+                        // only thumbnails glide; headers, title and the rest of the screen are never animated
+                        modifier = if (animateOn) {
+                            Modifier.animateItem(
+                                fadeInSpec = null, fadeOutSpec = null,
+                                placementSpec = tween<androidx.compose.ui.unit.IntOffset>(PINCH_ANIM_MS, delayMs, EmphasizedEasing),
+                            )
+                        } else Modifier,
+                    )
+                }
             }
         }
     }
