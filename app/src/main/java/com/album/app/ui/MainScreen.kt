@@ -301,30 +301,67 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
             enter = slideInVertically { it * 2 } + fadeIn(),
             exit = slideOutVertically { it * 2 } + fadeOut(),
         ) {
-            Surface(
-                modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).padding(bottom = 16.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
-                shadowElevation = 10.dp,
-            ) {
-                Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (selectingFolders) {
-                        IconButton({ startTransfer(false, folders = true) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_to)) }
-                        IconButton({ startTransfer(true, folders = true) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
-                        IconButton({ renamingFolder = true }, enabled = selFolders.size == 1) { Icon(Icons.Outlined.DriveFileRenameOutline, stringResource(R.string.rename)) }
-                        IconButton({ deleteFolders = true }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
-                    } else if (inTrash) {
-                        IconButton({ launchSender(MediaActions.trash(ctx, selItems, false)) }) { Icon(Icons.Outlined.Restore, stringResource(R.string.restore)) }
-                        IconButton({ launchSender(MediaActions.deleteForever(ctx, selItems)) }) { Icon(Icons.Outlined.DeleteForever, stringResource(R.string.delete_forever)) }
-                    } else {
-                        val hasImages = selItems.any { !it.isVideo }
-                        IconButton({ MediaActions.share(ctx, selItems) }) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
-                        IconButton({ startTransfer(false) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_to)) }
-                        IconButton({ startTransfer(true) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
-                        IconButton({ rotateSelected(-90) }, enabled = hasImages) { Icon(Icons.Outlined.RotateLeft, stringResource(R.string.rotate_left)) }
-                        IconButton({ rotateSelected(90) }, enabled = hasImages) { Icon(Icons.Outlined.RotateRight, stringResource(R.string.rotate_right)) }
-                        IconButton({ launchSender(MediaActions.trash(ctx, selItems, true)) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
+            if (inTrash && !selectingFolders) {
+                // Each trash action has its own independent button surface, retaining the original icons.
+                Row(
+                    modifier = Modifier
+                        .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                        .padding(bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        tonalElevation = 6.dp,
+                        shadowElevation = 8.dp,
+                    ) {
+                        IconButton({ launchSender(MediaActions.trash(ctx, selItems, false)) }) {
+                            Icon(
+                                Icons.Outlined.Restore,
+                                contentDescription = stringResource(R.string.restore),
+                                tint = Color(0xFF2E7D32),
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        tonalElevation = 6.dp,
+                        shadowElevation = 8.dp,
+                    ) {
+                        IconButton({ launchSender(MediaActions.deleteForever(ctx, selItems)) }) {
+                            Icon(
+                                Icons.Outlined.DeleteForever,
+                                contentDescription = stringResource(R.string.delete_forever),
+                                tint = Color(0xFFC62828),
+                            )
+                        }
+                    }
+                }
+            } else {
+                Surface(
+                    modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).padding(bottom = 16.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 6.dp,
+                    shadowElevation = 10.dp,
+                ) {
+                    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (selectingFolders) {
+                            IconButton({ startTransfer(false, folders = true) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_to)) }
+                            IconButton({ startTransfer(true, folders = true) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
+                            IconButton({ renamingFolder = true }, enabled = selFolders.size == 1) { Icon(Icons.Outlined.DriveFileRenameOutline, stringResource(R.string.rename)) }
+                            IconButton({ deleteFolders = true }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
+                        } else {
+                            val hasImages = selItems.any { !it.isVideo }
+                            IconButton({ MediaActions.share(ctx, selItems) }) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
+                            IconButton({ startTransfer(false) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_to)) }
+                            IconButton({ startTransfer(true) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
+                            IconButton({ rotateSelected(-90) }, enabled = hasImages) { Icon(Icons.Outlined.RotateLeft, stringResource(R.string.rotate_left)) }
+                            IconButton({ rotateSelected(90) }, enabled = hasImages) { Icon(Icons.Outlined.RotateRight, stringResource(R.string.rotate_right)) }
+                            IconButton({ launchSender(MediaActions.trash(ctx, selItems, true)) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
+                        }
                     }
                 }
             }
