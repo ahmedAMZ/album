@@ -11,6 +11,9 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import android.os.Handler
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
@@ -19,7 +22,8 @@ import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
  * The one place that builds the video player, tuned for big and heavy files.
  *
  * [level] 0 = normal: hardware decoders first (fast, cool, light on the battery).
- * [level] 1 = "rescue": FFmpeg and other software decoders first. It is used automatically after the hardware decoder refused the video
+ * [level] 1 = "rescue": software decoders first (FFmpeg for sound).
+ * [level] 2 = last resort: FFmpeg also for the picture. It is used automatically after the hardware decoder refused the video
  * (too big, too high a bit rate, an unusual profile such as 10-bit HEVC, ...). Software decoding is slower but can play
  * a lot of videos the hardware chip cannot.
  *
@@ -31,9 +35,9 @@ import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 object PlayerFactory {
     @androidx.annotation.OptIn(UnstableApi::class)
     fun create(ctx: Context, level: Int = 0, handleAudioFocus: Boolean = true): ExoPlayer {
-        val renderers = NextRenderersFactory(ctx)
+        val renderers = QuietRenderersFactory(ctx, allowFfmpegVideo = level >= 2)
             .setExtensionRendererMode(
-                if (level >= 1) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER   // FFmpeg first
+                if (level >= 1) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER   // FFmpeg sound first
                 else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON,                  // phone decoder first, FFmpeg as backup
             )
             .setEnableDecoderFallback(true)                  // if one decoder fails to start, try the next one
@@ -66,6 +70,36 @@ object PlayerFactory {
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .build()
+    }
+
+    /**
+     * FFmpeg for sound always; FFmpeg for PICTURE only when [allowFfmpegVideo] (the last rescue level). The FFmpeg video
+     * renderer drew some portrait videos sideways and cut into strips, so the phone's own decoders (hardware, then the
+     * software ones of the system) are tried first.
+     */
+    @androidx.annotation.OptIn(UnstableApi::class)
+    private class QuietRenderersFactory(ctx: Context, private val allowFfmpegVideo: Boolean) : NextRenderersFactory(ctx) {
+        override fun buildVideoRenderers(
+            context: Context,
+            extensionRendererMode: Int,
+            mediaCodecSelector: MediaCodecSelector,
+            enableDecoderFallback: Boolean,
+            eventHandler: Handler,
+            eventListener: VideoRendererEventListener,
+            allowedVideoJoiningTimeMs: Long,
+            out: ArrayList<Renderer>,
+        ) {
+            super.buildVideoRenderers(
+                context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
+                eventHandler, eventListener, allowedVideoJoiningTimeMs, out,
+            )
+            if (!allowFfmpegVideo) {
+                out.removeAll { r ->
+                    val n = r.javaClass.name.lowercase()
+                    n.contains("ffmpeg") || n.contains("nextlib")
+                }
+            }
+        }
     }
 
     /** Hardware decoders are still listed, but only after the software ones. */

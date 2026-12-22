@@ -99,10 +99,10 @@ fun VideoPlayerScreen(
                 if (state == Player.STATE_READY) { dur = player.duration.coerceAtLeast(1L) }
             }
             override fun onPlayerError(e: PlaybackException) {
-                // No error page is shown. If the hardware decoder fails, quietly retry once with software decoders.
-                if (level == 0) {
+                // No error page is shown. If the hardware decoder fails, quietly retry with software decoders, then with FFmpeg.
+                if (level < 2) {
                     resumeAt = player.currentPosition
-                    level = 1
+                    level += 1
                 }
             }
         }
