@@ -2,6 +2,7 @@ package com.album.app.ui
 
 import android.content.Context
 import android.content.Intent
+import android.media.MediaMetadataRetriever
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -194,20 +195,50 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                     delay(250)
                 }
             }
-            // Live preview: update the existing matrix only. Do not call setVideoEffects()
-            // from slider changes because that can recreate the GL pipeline and freeze playback.
-            // When playback is paused, however, the GL output may keep displaying its last
-            // rendered frame. After changing the matrix, request a frame at the current
-            // position so the paused preview is refreshed immediately (without requiring Play).
+            // Live playback uses one stable Media3 effect instance. A paused SurfaceView may
+            // retain its previously rendered buffer even after the matrix changes; seeking to
+            // the exact same timestamp is not guaranteed to request another frame. Therefore,
+            // while paused, render the current source frame into a Compose Image and apply the
+            // same colour matrix there. Playback continues to use the Media3 GL effect.
             val gl = VideoColor.glMatrix(ed)
-            LaunchedEffect(gl?.contentHashCode()) {
+            val glKey = gl?.contentHashCode() ?: 0
+            LaunchedEffect(glKey) {
                 liveColorMatrix.update(gl)
-                if (!exo.isPlaying && exo.playbackState == Player.STATE_READY) {
-                    // Coalesce rapid slider movements; only render the latest adjustment.
-                    delay(70)
-                    if (!exo.isPlaying && exo.playbackState == Player.STATE_READY) {
-                        exo.seekTo(exo.currentPosition.coerceAtLeast(0L))
+            }
+            var pausedPreview by remember(media.uri) { mutableStateOf<ImageBitmap?>(null) }
+            LaunchedEffect(playing, pos, glKey, media.uri) {
+                if (!playing && exo.playbackState == Player.STATE_READY) {
+                    // Avoid extracting a frame for every rapid slider event; the latest state wins.
+                    delay(45)
+                    val frame = withContext(Dispatchers.IO) {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(ctx, media.uri)
+                            retriever.getFrameAtTime(
+                                pos.coerceAtLeast(0L) * 1000L,
+                                MediaMetadataRetriever.OPTION_CLOSEST,
+                            )?.asImageBitmap()
+                        } catch (_: Throwable) {
+                            null
+                        } finally {
+                            try { retriever.release() } catch (_: Throwable) { }
+                        }
                     }
+                    if (!playing) pausedPreview = frame
+                } else {
+                    pausedPreview = null
+                }
+            }
+            val pausedColorFilter = remember(glKey) {
+                gl?.let { m ->
+                    // Convert Media3's column-major 4x4 matrix to Compose's row-major 4x5 matrix.
+                    val cm = floatArrayOf(
+                        m[0], m[4], m[8],  m[12], 0f,
+                        m[1], m[5], m[9],  m[13], 0f,
+                        m[2], m[6], m[10], m[14], 0f,
+                        m[3], m[7], m[11], m[15], 0f,
+                    )
+                    ColorFilter.colorMatrix(ColorMatrix(cm))
                 }
             }
             LaunchedEffect(ed.speed) { exo.setPlaybackSpeed(ed.speed) }
@@ -320,6 +351,17 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                                     },
                                     modifier = Modifier.fillMaxSize(),
                                 )
+                                // This overlay is the authoritative paused preview. It updates
+                                // for every filter/adjustment without starting playback.
+                                if (!playing && pausedPreview != null) {
+                                    Image(
+                                        bitmap = pausedPreview!!,
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Fit,
+                                        colorFilter = pausedColorFilter,
+                                    )
+                                }
                             }
                         }
                     }
