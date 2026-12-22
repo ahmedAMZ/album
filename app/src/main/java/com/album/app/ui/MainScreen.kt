@@ -2,6 +2,8 @@ package com.album.app.ui
 
 import android.content.Context
 import android.widget.Toast
+import com.album.app.util.ImageVersion
+import coil.imageLoader
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
@@ -98,6 +100,24 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
         if (!FileOps.hasAccess() && !prefs.getBoolean("asked_all_files", false)) {
             prefs.edit().putBoolean("asked_all_files", true).apply()
             accessDialog = true
+        }
+    }
+
+    // ---- Rotate every selected picture by 90 degrees (pixels are rewritten, like the viewer's gesture rotation) ----
+    var rotating by remember { mutableStateOf(false) }
+    fun rotateSelected(deg: Int) {
+        if (!FileOps.hasAccess()) { accessDialog = true; return }
+        val imgs = selItems.filter { !it.isVideo }
+        if (imgs.isEmpty() || rotating) return
+        scope.launch {
+            rotating = true
+            var ok = 0
+            imgs.forEach { if (FileOps.rotateImage(ctx, it, deg)) { ok++; ImageVersion.bump(it.id) } }
+            ctx.imageLoader.memoryCache?.clear()
+            ctx.imageLoader.diskCache?.clear()
+            rotating = false
+            if (ok < imgs.size) Toast.makeText(ctx, ctx.getString(R.string.transfer_failed_some, imgs.size - ok), Toast.LENGTH_LONG).show()
+            vm.refresh()
         }
     }
 
@@ -239,15 +259,36 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
             enter = slideInVertically { -it } + fadeIn(),
             exit = slideOutVertically { -it } + fadeOut(),
         ) {
-            SelectionBar(stringResource(R.string.selected_count, selected.size), topInset, { vm.clearSelection() }) {
-                if (inTrash) {
-                    IconButton({ launchSender(MediaActions.trash(ctx, selItems, false)) }) { Icon(Icons.Outlined.Restore, stringResource(R.string.restore)) }
-                    IconButton({ launchSender(MediaActions.deleteForever(ctx, selItems)) }) { Icon(Icons.Outlined.DeleteForever, stringResource(R.string.delete_forever)) }
-                } else {
-                    IconButton({ MediaActions.share(ctx, selItems) }) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
-                    IconButton({ startTransfer(false) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_to)) }
-                    IconButton({ startTransfer(true) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
-                    IconButton({ launchSender(MediaActions.trash(ctx, selItems, true)) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
+            SelectionBar(stringResource(R.string.selected_count, selected.size), topInset, { vm.clearSelection() }) {}
+        }
+
+        // ---- Selection actions: floating bar at the bottom ----
+        AnimatedVisibility(
+            visible = selecting,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically { it * 2 } + fadeIn(),
+            exit = slideOutVertically { it * 2 } + fadeOut(),
+        ) {
+            Surface(
+                modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).padding(bottom = 16.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                shadowElevation = 10.dp,
+            ) {
+                Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (inTrash) {
+                        IconButton({ launchSender(MediaActions.trash(ctx, selItems, false)) }) { Icon(Icons.Outlined.Restore, stringResource(R.string.restore)) }
+                        IconButton({ launchSender(MediaActions.deleteForever(ctx, selItems)) }) { Icon(Icons.Outlined.DeleteForever, stringResource(R.string.delete_forever)) }
+                    } else {
+                        val hasImages = selItems.any { !it.isVideo }
+                        IconButton({ MediaActions.share(ctx, selItems) }) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
+                        IconButton({ startTransfer(false) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_to)) }
+                        IconButton({ startTransfer(true) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
+                        IconButton({ rotateSelected(-90) }, enabled = hasImages) { Icon(Icons.Outlined.RotateLeft, stringResource(R.string.rotate_left)) }
+                        IconButton({ rotateSelected(90) }, enabled = hasImages) { Icon(Icons.Outlined.RotateRight, stringResource(R.string.rotate_right)) }
+                        IconButton({ launchSender(MediaActions.trash(ctx, selItems, true)) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
+                    }
                 }
             }
         }
@@ -291,6 +332,15 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
             onDismissRequest = {},
             title = { Text(stringResource(if (mv) R.string.transfer_progress_move else R.string.transfer_progress_copy, done, total)) },
             text = { LinearProgressIndicator(progress = { if (total == 0) 0f else done.toFloat() / total }, modifier = Modifier.fillMaxWidth()) },
+            confirmButton = {},
+        )
+    }
+
+    if (rotating) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.rotate_right)) },
+            text = { LinearProgressIndicator(Modifier.fillMaxWidth()) },
             confirmButton = {},
         )
     }
