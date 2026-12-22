@@ -219,7 +219,6 @@
     <string name="update_failed">تعذّر تحميل التحديث. تأكد من الاتصال بالإنترنت وحاول مرة أخرى.</string>
     <string name="update_allow">لتثبيت التحديث، اسمح لتطبيق Album بتثبيت التطبيقات ثم ارجع إلى هذه النافذة.</string>
     <string name="update_allow_button">السماح</string>
-    <string name="vp_software">فك ترميز برمجي: الفيديو ثقيل على معالج الفيديو في الهاتف</string>
     <string name="vp_error_title">لا يمكن تشغيل هذا الفيديو</string>
     <string name="vp_error_hint">لم يستطع الهاتف فك ترميز صيغته أو حجمه حتى بالفك البرمجي.</string>
     <string name="vp_retry">إعادة المحاولة</string>

@@ -133,7 +133,6 @@ fun VideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(level) { if (level > 0) hud = Hud(null, ctx.getString(R.string.vp_software)) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
     LaunchedEffect(player) { while (true) { pos = player.currentPosition; delay(250) } }
     LaunchedEffect(controls, playing, scrub) { if (controls && playing && scrub == null) { delay(3500); onControls(false) } }
