@@ -131,5 +131,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggle(id: Long) { selected.update { if (id in it) it - id else it + id } }
     fun clearSelection() { selected.value = emptySet() }
+
+    // folders selected (long press) on the Folders page
+    val selectedFolders = MutableStateFlow<Set<Long>>(emptySet())
+    fun toggleFolder(id: Long) { selectedFolders.update { if (id in it) it - id else it + id } }
+    fun clearFolders() { selectedFolders.value = emptySet() }
     fun setSelection(ids: Set<Long>) { selected.value = ids }
 }

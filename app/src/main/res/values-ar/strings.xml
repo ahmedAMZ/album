@@ -161,4 +161,6 @@
     <string name="info_flash">الفلاش</string>
     <string name="info_flash_on">تم استخدام الفلاش</string>
     <string name="info_video">الفيديو</string>
+    <string name="folder_delete_title">حذف المجلدات المحددة؟</string>
+    <string name="folder_delete_body">سيتم نقل كل العناصر (%1$d) الموجودة في المجلدات المحددة إلى سلة المحذوفات.</string>
 </resources>

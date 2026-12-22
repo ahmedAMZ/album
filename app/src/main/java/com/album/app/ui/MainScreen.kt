@@ -63,6 +63,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
 
     val settings by vm.settings.collectAsStateWithLifecycle()
     val selected by vm.selected.collectAsStateWithLifecycle()
+    val selFolders by vm.selectedFolders.collectAsStateWithLifecycle()
     val media by vm.media.collectAsStateWithLifecycle()
     val trash by vm.trash.collectAsStateWithLifecycle()
     val byId by vm.byId.collectAsStateWithLifecycle()
@@ -76,7 +77,8 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     val placeScan by vm.placeScan.collectAsStateWithLifecycle()
     var emptyDialog by remember { mutableStateOf(false) }
 
-    val selecting = selected.isNotEmpty()
+    val selectingFolders = selFolders.isNotEmpty()
+    val selecting = selected.isNotEmpty() || selectingFolders
     val navVisible = st.barsVisible || selecting
     val folder = st.openFolder
     val page = st.pager.currentPage
@@ -85,7 +87,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     val topInset = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
 
-    val launchSender = rememberIntentSenderLauncher { vm.clearSelection(); vm.refresh() }
+    val launchSender = rememberIntentSenderLauncher { vm.clearSelection(); vm.clearFolders(); vm.refresh() }
 
     val selItems = remember(selected, byId) { selected.mapNotNull { byId[it] } }
 
@@ -94,7 +96,33 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     var accessDialog by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<Triple<Boolean, Int, Int>?>(null) }   // (move, done, total)
     val albumDirs = remember(folders) { folders.mapNotNull { File(it.cover.path).parentFile }.distinctBy { it.path } }
-    fun startTransfer(move: Boolean) { if (FileOps.hasAccess()) transferMove = move else accessDialog = true }
+    var folderMode by remember { mutableStateOf(false) }      // the transfer is for whole selected folders
+    var renamingFolder by remember { mutableStateOf(false) }
+    var deleteFolders by remember { mutableStateOf(false) }
+    val folderItems = remember(selFolders, media) { media.filter { it.bucketId in selFolders } }
+    fun startTransfer(move: Boolean, folders: Boolean = false) {
+        if (FileOps.hasAccess()) { folderMode = folders; transferMove = move } else accessDialog = true
+    }
+    fun runFolderTransfer(mv: Boolean, dest: File) {
+        val groups = selFolders.map { id -> media.filter { it.bucketId == id } }.filter { it.isNotEmpty() }
+        val total = groups.sumOf { it.size }
+        progress = Triple(mv, 0, total)
+        scope.launch {
+            var done = 0; var ok = 0; var failed = 0
+            groups.forEach { items ->
+                val srcDir = File(items.first().path).parentFile
+                val base = done
+                val r = FileOps.transfer(ctx, items, File(dest, srcDir?.name ?: items.first().bucketName), mv) { d -> progress = Triple(mv, base + d, total) }
+                ok += r.ok; failed += r.failed; done += items.size
+                if (mv) try { srcDir?.delete() } catch (_: Exception) {}      // File.delete() only removes an EMPTY folder
+            }
+            progress = null
+            val msg = ctx.getString(if (mv) R.string.moved_done else R.string.copied_done, ok) +
+                if (failed > 0) " · " + ctx.getString(R.string.transfer_failed_some, failed) else ""
+            Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+            vm.clearSelection(); vm.clearFolders(); vm.refresh()
+        }
+    }
     LaunchedEffect(Unit) {
         val prefs = ctx.getSharedPreferences("app", Context.MODE_PRIVATE)
         if (!FileOps.hasAccess() && !prefs.getBoolean("asked_all_files", false)) {
@@ -149,7 +177,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
 
     BackHandler(enabled = selecting || folder != null || page != 0) {
         when {
-            selecting -> vm.clearSelection()
+            selecting -> { vm.clearSelection(); vm.clearFolders() }
             folder != null -> st.openFolder = null
             else -> scope.launch { st.pager.animateScrollToPage(0) }
         }
@@ -192,6 +220,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                         state = st.folderList,
                         title = stringResource(R.string.tab_folders),
                         subtitle = stringResource(R.string.subtitle_folders, folders.size),
+                        selectedFolders = selFolders, onToggle = vm::toggleFolder,
                     )
                 } else {
                     val list = remember(media, trash, folder) {
@@ -259,7 +288,10 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
             enter = slideInVertically { -it } + fadeIn(),
             exit = slideOutVertically { -it } + fadeOut(),
         ) {
-            SelectionBar(stringResource(R.string.selected_count, selected.size), topInset, { vm.clearSelection() }) {}
+            SelectionBar(
+                stringResource(R.string.selected_count, if (selectingFolders) selFolders.size else selected.size), topInset,
+                { vm.clearSelection(); vm.clearFolders() },
+            ) {}
         }
 
         // ---- Selection actions: floating bar at the bottom ----
@@ -277,7 +309,12 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                 shadowElevation = 10.dp,
             ) {
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (inTrash) {
+                    if (selectingFolders) {
+                        IconButton({ startTransfer(false, folders = true) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_to)) }
+                        IconButton({ startTransfer(true, folders = true) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
+                        IconButton({ renamingFolder = true }, enabled = selFolders.size == 1) { Icon(Icons.Outlined.DriveFileRenameOutline, stringResource(R.string.rename)) }
+                        IconButton({ deleteFolders = true }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
+                    } else if (inTrash) {
                         IconButton({ launchSender(MediaActions.trash(ctx, selItems, false)) }) { Icon(Icons.Outlined.Restore, stringResource(R.string.restore)) }
                         IconButton({ launchSender(MediaActions.deleteForever(ctx, selItems)) }) { Icon(Icons.Outlined.DeleteForever, stringResource(R.string.delete_forever)) }
                     } else {
@@ -309,9 +346,10 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
 
     transferMove?.let { mv ->
         TransferDialog(
-            move = mv, count = selItems.size, albumDirs = albumDirs, topInset = topInset, bottomInset = bottomInset,
-            onConfirm = { dest ->
+            move = mv, count = if (folderMode) folderItems.size else selItems.size, albumDirs = albumDirs, topInset = topInset, bottomInset = bottomInset,
+            onConfirm = confirm@{ dest ->
                 transferMove = null
+                if (folderMode) { folderMode = false; runFolderTransfer(mv, dest); return@confirm }
                 val items = selItems
                 progress = Triple(mv, 0, items.size)
                 scope.launch {
@@ -333,6 +371,44 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
             title = { Text(stringResource(if (mv) R.string.transfer_progress_move else R.string.transfer_progress_copy, done, total)) },
             text = { LinearProgressIndicator(progress = { if (total == 0) 0f else done.toFloat() / total }, modifier = Modifier.fillMaxWidth()) },
             confirmButton = {},
+        )
+    }
+
+    if (renamingFolder) {
+        val f = folders.firstOrNull { it.id in selFolders }
+        var text by remember(f?.id) { mutableStateOf(f?.name ?: "") }
+        AlertDialog(
+            onDismissRequest = { renamingFolder = false },
+            title = { Text(stringResource(R.string.rename)) },
+            text = { OutlinedTextField(text, { text = it }, singleLine = true) },
+            confirmButton = {
+                TextButton({
+                    renamingFolder = false
+                    if (f != null && text.isNotBlank() && text != f.name) {
+                        if (!FileOps.hasAccess()) { accessDialog = true; return@TextButton }
+                        val items = media.filter { it.bucketId == f.id }
+                        scope.launch {
+                            if (FileOps.renameFolder(ctx, items, text)) { vm.clearFolders(); vm.refresh() }
+                            else Toast.makeText(ctx, R.string.rename_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) { Text(stringResource(R.string.ok)) }
+            },
+            dismissButton = { TextButton({ renamingFolder = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    if (deleteFolders) {
+        AlertDialog(
+            onDismissRequest = { deleteFolders = false },
+            title = { Text(stringResource(R.string.folder_delete_title)) },
+            text = { Text(stringResource(R.string.folder_delete_body, folderItems.size)) },
+            confirmButton = {
+                TextButton({ deleteFolders = false; launchSender(MediaActions.trash(ctx, folderItems, true)) }) {
+                    Text(stringResource(R.string.delete))
+                }
+            },
+            dismissButton = { TextButton({ deleteFolders = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 

@@ -161,4 +161,6 @@
     <string name="info_flash">Flash</string>
     <string name="info_flash_on">Flash fired</string>
     <string name="info_video">Video</string>
+    <string name="folder_delete_title">Delete selected folders?</string>
+    <string name="folder_delete_body">All %1$d items in the selected folders will be moved to the trash.</string>
 </resources>

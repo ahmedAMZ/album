@@ -100,6 +100,21 @@ object FileOps {
         }
     }
 
+    /** Renames the folder that holds [items] (all of its pictures/videos) and re-registers them in MediaStore. */
+    suspend fun renameFolder(ctx: Context, items: List<Media>, newName: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val clean = newName.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            if (clean.isEmpty() || items.isEmpty()) return@withContext false
+            val src = File(items.first().path).parentFile ?: return@withContext false
+            val dst = File(src.parentFile, clean)
+            if (dst.exists() || !src.renameTo(dst)) return@withContext false
+            items.forEach { m -> scan(ctx, File(dst, File(m.path).name).path, m.dateTaken) }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /** Rotates the pixels of an image file in place (JPEG/PNG/WebP), keeping EXIF dates/GPS and file time. */
     suspend fun rotateImage(ctx: Context, m: Media, degrees: Int): Boolean = withContext(Dispatchers.IO) {
         var tmp: File? = null
