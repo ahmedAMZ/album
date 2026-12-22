@@ -47,9 +47,16 @@ class FullKeyer : Keyer<FullKey> {
 
 class FullFetcher(private val ctx: Context, private val data: FullKey) : Fetcher {
     override suspend fun fetch(): FetchResult {
-        val bmp = withContext(Dispatchers.IO) { ExifUtil.decodeDisplay(ctx, data.uri, data.px) }
-            ?: throw IllegalStateException("decode failed")
-        return DrawableResult(BitmapDrawable(ctx.resources, bmp), isSampled = true, dataSource = DataSource.DISK)
+        val bmp = withContext(Dispatchers.IO) {
+            val soft = ExifUtil.decodeDisplay(ctx, data.uri, data.px) ?: throw IllegalStateException("decode failed")
+            // A GPU-resident copy keeps the big bitmap out of the Java heap (no GC pause when it appears) and makes
+            // the swap from the thumbnail a plain texture upload.
+            val hw = try { soft.copy(Bitmap.Config.HARDWARE, false) } catch (_: Throwable) { null }
+            if (hw != null) { soft.recycle(); hw } else soft
+        }
+        // isSampled = false: the cache key already contains the size, so an entry is never rejected for "wrong size"
+        // (small pictures were re-decoded every time they were shown).
+        return DrawableResult(BitmapDrawable(ctx.resources, bmp), isSampled = false, dataSource = DataSource.DISK)
     }
 
     class Factory(private val ctx: Context) : Fetcher.Factory<FullKey> {
@@ -68,7 +75,7 @@ class ThumbFetcher(private val ctx: Context, private val data: ThumbKey) : Fetch
             val own = if (isFlippedImage()) ExifUtil.decodeOriented(ctx, data.uri, data.px) else null
             own ?: ctx.contentResolver.loadThumbnail(data.uri, Size(data.px, data.px), null)
         }
-        return DrawableResult(BitmapDrawable(ctx.resources, bmp), isSampled = true, dataSource = DataSource.DISK)
+        return DrawableResult(BitmapDrawable(ctx.resources, bmp), isSampled = false, dataSource = DataSource.DISK)
     }
 
     private fun isFlippedImage(): Boolean {
