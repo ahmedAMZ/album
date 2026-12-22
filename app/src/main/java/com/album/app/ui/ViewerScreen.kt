@@ -48,6 +48,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -474,6 +478,33 @@ private fun InfoPanel(visible: Boolean, m: Media, onDismiss: () -> Unit) {
     BackHandler(enabled = visible, onBack = onDismiss)
     val panelScope = rememberCoroutineScope()
     var drag by remember { mutableFloatStateOf(0f) }
+    val dismiss by rememberUpdatedState(onDismiss)
+    // Pulling the content down (when it is already scrolled to the top) drags the whole card down; letting go past a
+    // threshold - or with a quick flick - closes it, otherwise it springs back.
+    val pullToClose = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (drag > 0f && available.y < 0f) {
+                    val c = maxOf(available.y, -drag)
+                    drag += c
+                    return Offset(0f, c)
+                }
+                return Offset.Zero
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (available.y > 0f && source == NestedScrollSource.UserInput) {
+                    drag += available.y
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (drag <= 0f) return Velocity.Zero
+                if (drag > 140f || available.y > 1800f) dismiss() else animate(drag, 0f) { v, _ -> drag = v }
+                return available
+            }
+        }
+    }
     LaunchedEffect(visible) { if (!visible) { delay(350); drag = 0f } }
     var details by remember(m.id) { mutableStateOf<MediaDetails?>(null) }
     LaunchedEffect(visible, m.id) { if (visible && details == null) details = MediaInfo.load(ctx, m) }
@@ -492,6 +523,7 @@ private fun InfoPanel(visible: Boolean, m: Media, onDismiss: () -> Unit) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
             Surface(
                 Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.82f).dp)
+                    .nestedScroll(pullToClose)
                     .offset { IntOffset(0, drag.roundToInt()) }
                     .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {},
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
