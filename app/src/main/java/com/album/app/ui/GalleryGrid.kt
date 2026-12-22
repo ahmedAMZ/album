@@ -288,6 +288,9 @@ fun GalleryGrid(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val selecting = selected.isNotEmpty()
+    // tells the background jobs (see PerfGate) when the grid is moving
+    LaunchedEffect(state) { snapshotFlow { state.isScrollInProgress }.collect { com.album.app.util.PerfGate.scrolling.value = it } }
+    DisposableEffect(Unit) { onDispose { com.album.app.util.PerfGate.scrolling.value = false } }
     val haptic = LocalHapticFeedback.current
     val currentSelected by rememberUpdatedState(selected)
     // 1-based position of every selected item in selection order: shown as a number instead of a tick.
@@ -614,7 +617,8 @@ private fun MediaCell(
     m: Media, origin: String, selected: Boolean, number: Int, selecting: Boolean,
     onClick: () -> Unit, fx: (GraphicsLayerScope) -> Unit, thumbPx: Int, modifier: Modifier,
 ) {
-    val pad by animateDpAsState(if (selected) 12.dp else 0.dp, label = "selPad")
+    // no animation object per cell while nothing is selected: cheaper to scroll on weak phones
+    val pad = if (selecting) animateDpAsState(if (selected) 12.dp else 0.dp, label = "selPad").value else 0.dp
     val registry = LocalCellRegistry.current
     val hideKey = remember(origin, m.id) { "$origin-${m.id}" }
     Box(

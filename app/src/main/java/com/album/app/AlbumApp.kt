@@ -17,6 +17,7 @@ import com.album.app.work.ThumbnailPreloadWorker
 class AlbumApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
+        com.album.app.util.PerfGate.init(this)
         ThumbnailPreloadWorker.schedule(this)
     }
 
@@ -28,7 +29,7 @@ class AlbumApp : Application(), ImageLoaderFactory {
             add(FullKeyer(), FullKey::class.java)
             add(FullFetcher.Factory(this@AlbumApp), FullKey::class.java)
         }
-        .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
+        .memoryCache { MemoryCache.Builder(this).maxSizePercent(if (com.album.app.util.PerfGate.lowEnd) 0.18 else 0.25).build() }
         // No fade-in on grid thumbnails: it costs frames while scrolling (the viewer decides per request).
         .crossfade(false)
         .build()

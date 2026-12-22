@@ -14,7 +14,26 @@ import java.util.concurrent.ConcurrentHashMap
 object ThumbnailDiskCache {
     private val locks = ConcurrentHashMap<String, Any>()
 
+    // The stamp needs a database query (an IPC call); remembered for a minute so a thumbnail costs none after the first.
+    private val stamps = ConcurrentHashMap<String, Pair<Long, String>>()
+
+    /** Forget the remembered stamps of one picture (its file changed). */
+    fun forget(id: Long) {
+        val tail = "/$id"
+        stamps.keys.removeAll { it.endsWith(tail) }
+    }
+
     private fun sourceStamp(ctx: Context, uri: Uri): String {
+        val key = uri.toString()
+        val now = android.os.SystemClock.elapsedRealtime()
+        stamps[key]?.let { if (now - it.first < 60_000L) return it.second }
+        val s = queryStamp(ctx, uri)
+        if (stamps.size > 20_000) stamps.clear()
+        stamps[key] = now to s
+        return s
+    }
+
+    private fun queryStamp(ctx: Context, uri: Uri): String {
         return try {
             ctx.contentResolver.query(
                 uri,

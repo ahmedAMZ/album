@@ -21,11 +21,11 @@ import java.util.concurrent.ConcurrentHashMap
  *  1. every grid thumbnail that gets loaded asks for it right after it appears (what you see is handled first),
  *  2. once the library has loaded, all pictures are processed quietly in the background (newest first),
  *  3. the background thumbnail worker does it too, even while the app is closed.
- * Two at a time at most, on a background thread, so scrolling and animations are never slowed down.
+ * One at a time, on a low-priority thread, and paused while the grid scrolls, so scrolling and animations are never slowed down.
  */
 object MirrorPrep {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val gate = Semaphore(2)
+    private val scope = CoroutineScope(SupervisorJob() + PerfGate.lowPriority)
+    private val gate = Semaphore(1)
     private val seen = ConcurrentHashMap.newKeySet<String>()
     private var bulk: Job? = null
 
@@ -39,6 +39,7 @@ object MirrorPrep {
         if (!seen.add(uri.toString())) return
         val app = ctx.applicationContext
         scope.launch {
+            PerfGate.awaitIdle()          // never while the grid is moving
             gate.withPermit {
                 runCatching {
                     if (relevant(app.contentResolver.getType(uri))) ExifUtil.needsMirror(app, uri)

@@ -38,7 +38,10 @@ data class ThumbKey(val uri: Uri, val px: Int, val v: Int = 0)
 object ImageVersion {
     private val map = mutableStateMapOf<Long, Int>()
     fun of(id: Long): Int = map[id] ?: 0
-    fun bump(id: Long) { map[id] = (map[id] ?: 0) + 1 }
+    fun bump(id: Long) {
+        map[id] = (map[id] ?: 0) + 1
+        ThumbnailDiskCache.forget(id)
+    }
 }
 
 fun thumbCacheKey(uri: Uri, px: Int, v: Int): String = if (v == 0) "thumb:$uri:$px" else "thumb:$uri:$px:$v"
@@ -78,12 +81,17 @@ fun otherTierKey(ctx: Context, uri: Uri, v: Int, exceptPx: Int): String? {
 }
 
 /** Several thumbnails at once is what makes fast scrolling stutter: at most 4 are produced in parallel. */
-private val thumbGate = Semaphore(4)
+private val thumbGate by lazy { Semaphore(PerfGate.thumbParallelism) }
 
 /** Runs [block] on the IO pool and aborts the platform call (via [CancellationSignal]) when the request is cancelled. */
 private suspend fun <T> cancellableIO(block: (CancellationSignal) -> T): T = coroutineScope {
     val signal = CancellationSignal()
-    val job = async(Dispatchers.IO) { block(signal) }
+    val job = async(Dispatchers.IO) {
+        // thumbnails are made at background priority: the UI thread always wins, so scrolling stays smooth
+        val old = android.os.Process.getThreadPriority(android.os.Process.myTid())
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+        try { block(signal) } finally { android.os.Process.setThreadPriority(old) }
+    }
     try {
         job.await()
     } catch (e: CancellationException) {
@@ -154,7 +162,8 @@ class ThumbFetcher(private val ctx: Context, private val data: ThumbKey) : Fetch
                     else -> null
                 }
                 val decoded = own ?: ctx.contentResolver.loadThumbnail(data.uri, Size(data.px, data.px), signal)
-                ThumbnailDiskCache.write(ctx, data.uri, data.px, data.v, decoded)
+                // the file is written later on the low-priority thread: it must not hold up the next thumbnail
+                PerfGate.background { ThumbnailDiskCache.write(ctx, data.uri, data.px, data.v, decoded) }
                 decoded
             }
         } }
