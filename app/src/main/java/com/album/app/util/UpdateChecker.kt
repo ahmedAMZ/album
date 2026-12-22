@@ -33,8 +33,8 @@ data class UpdateInfo(
  */
 object UpdateChecker {
     private const val PREFS = "updates"
-    private const val CHECK_EVERY_MS = 6 * 60 * 60 * 1000L
-    private const val SNOOZE_MS = 24 * 60 * 60 * 1000L
+    private const val CHECK_EVERY_MS = 10 * 60 * 1000L        // coming back to the app: at most every 10 minutes
+    private const val SNOOZE_MS = 2 * 60 * 60 * 1000L
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -42,10 +42,10 @@ object UpdateChecker {
     fun installedCode(ctx: Context): Long =
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode
 
-    /** Automatic checks run at most every few hours. */
+    /** Used when the app comes back to the screen: at most every 10 minutes. Opening the app always checks. */
     fun due(ctx: Context): Boolean = System.currentTimeMillis() - prefs(ctx).getLong("last_check", 0L) > CHECK_EVERY_MS
 
-    /** "Later" hides the same update for a day. */
+    /** "Later" hides the same update for two hours. */
     fun snoozed(ctx: Context, code: Long): Boolean {
         val p = prefs(ctx)
         return p.getLong("snoozed_code", -1L) == code && System.currentTimeMillis() - p.getLong("snoozed_at", 0L) < SNOOZE_MS

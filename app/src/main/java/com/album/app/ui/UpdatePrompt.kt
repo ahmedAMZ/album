@@ -29,8 +29,8 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * Checks for a newer version shortly after the app opens (at most every few hours, never in the way of loading
- * the gallery) and, when there is one, offers it in a dialog: download inside the app, then install.
+ * Checks for a newer version shortly after the app opens (every time it opens, and again when you come back to it
+ * after 10 minutes; never in the way of loading the gallery) and, when there is one, offers it in a dialog: download inside the app, then install.
  */
 @Composable
 fun UpdatePrompt() {
@@ -44,10 +44,19 @@ fun UpdatePrompt() {
     var canInstall by remember { mutableStateOf(UpdateChecker.canInstall(ctx)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { canInstall = UpdateChecker.canInstall(ctx) }
 
+    // Every time the app is opened it looks for a new version right away (after a moment, so the gallery shows first).
+    var firstCheckDone by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        delay(4000)                                   // let the gallery load first
-        if (UpdateChecker.due(ctx)) {
-            UpdateChecker.check(ctx)?.let { if (!UpdateChecker.snoozed(ctx, it.versionCode)) info = it }
+        delay(1500)
+        UpdateChecker.check(ctx)?.let { if (!UpdateChecker.snoozed(ctx, it.versionCode)) info = it }
+        firstCheckDone = true
+    }
+    // Coming back to the app after a while (not opened from scratch): checks again, at most every 10 minutes.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (firstCheckDone && info == null && progress == null && UpdateChecker.due(ctx)) {
+            scope.launch {
+                UpdateChecker.check(ctx)?.let { if (!UpdateChecker.snoozed(ctx, it.versionCode)) info = it }
+            }
         }
     }
 
