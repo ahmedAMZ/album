@@ -12,20 +12,30 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 
 /**
  * The one place that builds the video player, tuned for big and heavy files.
  *
  * [level] 0 = normal: hardware decoders first (fast, cool, light on the battery).
- * [level] 1 = "rescue": software decoders first. It is used automatically after the hardware decoder refused the video
+ * [level] 1 = "rescue": FFmpeg and other software decoders first. It is used automatically after the hardware decoder refused the video
  * (too big, too high a bit rate, an unusual profile such as 10-bit HEVC, ...). Software decoding is slower but can play
  * a lot of videos the hardware chip cannot.
+ *
+ * The FFmpeg decoders come from the NextLib library (the engine of the Next Player app). They cover H.264, HEVC, VP8, VP9,
+ * AV1 video and AAC, MP3, AC3, E-AC3, DTS, TrueHD, FLAC, Opus, Vorbis, ALAC, AMR audio. At level 0 they are used
+ * automatically whenever the phone's own decoder is missing or fails for a track (for example AC3 / DTS sound or an
+ * AV1 video on an older phone).
  */
 object PlayerFactory {
     @androidx.annotation.OptIn(UnstableApi::class)
     fun create(ctx: Context, level: Int = 0, handleAudioFocus: Boolean = true): ExoPlayer {
-        val renderers = DefaultRenderersFactory(ctx)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        val renderers = NextRenderersFactory(ctx)
+            .setExtensionRendererMode(
+                if (level >= 1) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER   // FFmpeg first
+                else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON,                  // phone decoder first, FFmpeg as backup
+            )
             .setEnableDecoderFallback(true)                  // if one decoder fails to start, try the next one
             .forceEnableMediaCodecAsynchronousQueueing()     // keeps the decoder fed on a background thread: fewer dropped frames
             .setAllowedVideoJoiningTimeMs(5_000)
@@ -40,7 +50,9 @@ object PlayerFactory {
             .build()
 
         // Seeking in files whose index is missing or broken (some TS / AVI / old MP4 files).
-        val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+        val extractors = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+            .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS)   // DTS sound in .ts / .m2ts
 
         return ExoPlayer.Builder(ctx, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(ctx, extractors))

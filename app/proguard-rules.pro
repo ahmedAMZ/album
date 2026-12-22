@@ -7,3 +7,9 @@
 -dontwarn org.checkerframework.**
 -dontwarn javax.annotation.**
 -keep class com.album.app.BuildConfig { *; }
+
+# FFmpeg decoders (NextLib): native code looks these classes up by name
+-keep class io.github.anilbeesetti.nextlib.** { *; }
+-keepclasseswithmembernames class * { native <methods>; }
+-dontwarn io.github.anilbeesetti.nextlib.**
+-keep class androidx.media3.decoder.** { *; }

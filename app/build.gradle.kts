@@ -18,6 +18,7 @@ android {
         minSdk = 30
         targetSdk = 35
         resourceConfigurations += listOf("en", "ar")
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }   // FFmpeg native libraries: phones only, keeps the APK small
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("VERSION_NAME") ?: "1.0"
         buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
@@ -63,7 +64,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+    kotlinOptions {
+        jvmTarget = "17"
+        freeCompilerArgs += "-Xskip-metadata-version-check"   // the FFmpeg library may be built with a newer Kotlin
+    }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -85,9 +89,11 @@ dependencies {
     // installs the baseline profile on sideloaded / GitHub APKs too (Play does it on its own)
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("androidx.media3:media3-exoplayer:1.5.0")
-    implementation("androidx.media3:media3-ui:1.5.0")
-    implementation("androidx.media3:media3-transformer:1.5.0")   // video editing: trim / rotate / mirror / crop / mute
-    implementation("androidx.media3:media3-effect:1.5.0")
-    implementation("androidx.media3:media3-common:1.5.0")
+    implementation("androidx.media3:media3-exoplayer:1.7.1")
+    implementation("androidx.media3:media3-ui:1.7.1")
+    implementation("androidx.media3:media3-transformer:1.7.1")   // video editing: trim / rotate / mirror / crop / mute
+    implementation("androidx.media3:media3-effect:1.7.1")
+    implementation("androidx.media3:media3-common:1.7.1")
+    // FFmpeg software decoders (from the Next Player project): H.264, HEVC, VP8, VP9, AV1 and AC3, E-AC3, DTS, TrueHD, FLAC, Opus, Vorbis, ALAC, MP3, AAC ...
+    implementation("io.github.anilbeesetti:nextlib-media3ext:1.7.1-0.9.0")
 }
