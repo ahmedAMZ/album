@@ -7,6 +7,12 @@ import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.SonicAudioProcessor
+import androidx.media3.effect.SpeedChangeEffect
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Crop
 import androidx.media3.effect.ScaleAndRotateTransformation
@@ -24,6 +30,9 @@ class VideoEditSpec(
     val startMs: Long, val endMs: Long, val rotationCw: Int, val mirror: Boolean, val mute: Boolean,
     val cropRatio: Float?, val srcW: Int, val srcH: Int,
     val volume: Float = 1f,          // 1.0 = as recorded, 2.0 = twice as loud
+    val straighten: Float = 0f,      // extra turn in degrees, clockwise positive (-45..45)
+    val speed: Float = 1f,           // 1.0 = normal, 2.0 = twice as fast, 0.5 = slow motion
+    val adjust: List<Float> = emptyList(),   // the Adjust sliders, see AdjustLut (empty = untouched)
 ) {
     val isUntouched get() = false
 }
@@ -55,22 +64,36 @@ object VideoExport {
         val item = MediaItem.Builder().setUri(uri).setClippingConfiguration(clip).build()
 
         val effects = ArrayList<Effect>()
-        val ratio = spec.cropRatio
-        if (ratio != null && spec.srcW > 0 && spec.srcH > 0) {
-            val cur = spec.srcW.toFloat() / spec.srcH
-            val fx = if (cur > ratio) ratio / cur else 1f      // fraction of the width that is kept
-            val fy = if (cur > ratio) 1f else cur / ratio      // fraction of the height that is kept
-            effects.add(Crop(-fx, fx, -fy, fy))
+        val changesSpeed = abs(spec.speed - 1f) > 0.01f
+        if (changesSpeed) effects.add(SpeedChangeEffect(spec.speed))
+        if (!AdjustLut.isNeutral(spec.adjust)) effects.add(AdjustLut.effect(spec.adjust))
+
+        // Geometry: 1) turn the picture (90-degree steps + the straighten angle; the frame grows to the turned picture's
+        // bounding box), 2) cut out the largest rectangle of the wanted shape that lies completely inside the turned
+        // picture (no empty corners), 3) mirror. [srcW] x [srcH] is the upright size of the original video.
+        val w = spec.srcW.toFloat()
+        val h = spec.srcH.toFloat()
+        if (w > 0f && h > 0f) {
+            val phi = spec.rotationCw + spec.straighten
+            val phiMod = ((phi % 360f) + 360f) % 360f
+            if (phiMod > 0.01f && phiMod < 359.99f) {
+                effects.add(ScaleAndRotateTransformation.Builder().setRotationDegrees((360f - phiMod) % 360f).build())   // the effect turns counter-clockwise
+            }
+            val rad = Math.toRadians(phi.toDouble())
+            val c = abs(cos(rad)).toFloat()
+            val s = abs(sin(rad)).toFloat()
+            val boxW = w * c + h * s
+            val boxH = w * s + h * c
+            val q0 = if (spec.rotationCw % 180 == 0) w / h else h / w
+            val q = spec.cropRatio ?: q0
+            val keepH = min(w / (q * c + s), h / (q * s + c))
+            val fx = (q * keepH / boxW).coerceIn(0.01f, 1f)
+            val fy = (keepH / boxH).coerceIn(0.01f, 1f)
+            if (fx < 0.999f || fy < 0.999f) effects.add(Crop(-fx, fx, -fy, fy))
         }
-        if (spec.rotationCw != 0 || spec.mirror) {
-            effects.add(
-                ScaleAndRotateTransformation.Builder()
-                    .setScale(if (spec.mirror) -1f else 1f, 1f)
-                    .setRotationDegrees(((360 - spec.rotationCw) % 360).toFloat())   // the effect turns counter-clockwise
-                    .build(),
-            )
-        }
+        if (spec.mirror) effects.add(ScaleAndRotateTransformation.Builder().setScale(-1f, 1f).build())
         val audio = ArrayList<AudioProcessor>()
+        if (changesSpeed && !spec.mute) audio.add(SonicAudioProcessor().apply { setSpeed(spec.speed); setPitch(1f) })
         if (!spec.mute && kotlin.math.abs(spec.volume - 1f) > 0.01f) audio.add(GainAudioProcessor(spec.volume))
         val edited = EditedMediaItem.Builder(item)
             .setRemoveAudio(spec.mute || spec.volume <= 0.001f)

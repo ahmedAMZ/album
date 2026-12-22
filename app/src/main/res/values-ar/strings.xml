@@ -181,4 +181,21 @@
     <string name="ve_volume_hint">تجاوز المنتصف يجعل الصوت أعلى من الأصلي؛ المعاينة تقريبية فقط</string>
     <string name="ve_reset">إعادة ضبط</string>
     <string name="ve_frame_saved">تم حفظ اللقطة في الصور</string>
+    <string name="ve_tool_speed">السرعة</string>
+    <string name="ve_speed_value">السرعة %1$s×</string>
+    <string name="ve_result_length">المدة الجديدة: %1$s</string>
+    <string name="ve_straighten">تعديل الميل</string>
+    <string name="ve_aspect">نسبة الأبعاد</string>
+    <string name="ve_tool_adjust">ضبط</string>
+    <string name="adj_brightness">السطوع</string>
+    <string name="adj_contrast">التباين</string>
+    <string name="adj_brilliance">التألق</string>
+    <string name="adj_white_point">نقطة البياض</string>
+    <string name="adj_black_point">نقطة السواد</string>
+    <string name="adj_highlights">الإضاءات العالية</string>
+    <string name="adj_shadows">الظلال</string>
+    <string name="adj_saturation">التشبع</string>
+    <string name="adj_warmth">الدفء</string>
+    <string name="adj_tint">الصبغة</string>
+    <string name="adj_skin_tone">لون البشرة</string>
 </resources>

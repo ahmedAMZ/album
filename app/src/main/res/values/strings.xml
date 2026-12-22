@@ -181,4 +181,21 @@
     <string name="ve_volume_hint">Going past the middle makes it louder than the original; the preview is only approximate</string>
     <string name="ve_reset">Reset</string>
     <string name="ve_frame_saved">Frame saved to your photos</string>
+    <string name="ve_tool_speed">Speed</string>
+    <string name="ve_speed_value">Speed %1$s×</string>
+    <string name="ve_result_length">New length: %1$s</string>
+    <string name="ve_straighten">Straighten</string>
+    <string name="ve_aspect">Aspect ratio</string>
+    <string name="ve_tool_adjust">Adjust</string>
+    <string name="adj_brightness">Brightness</string>
+    <string name="adj_contrast">Contrast</string>
+    <string name="adj_brilliance">Brilliance</string>
+    <string name="adj_white_point">White point</string>
+    <string name="adj_black_point">Black point</string>
+    <string name="adj_highlights">Highlights</string>
+    <string name="adj_shadows">Shadows</string>
+    <string name="adj_saturation">Saturation</string>
+    <string name="adj_warmth">Warmth</string>
+    <string name="adj_tint">Tint</string>
+    <string name="adj_skin_tone">Skin tone</string>
 </resources>

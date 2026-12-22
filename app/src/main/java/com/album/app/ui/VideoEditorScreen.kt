@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.media.audiofx.LoudnessEnhancer
+import android.view.TextureView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,7 +26,9 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.CropRotate
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Flip
 import androidx.compose.material.icons.outlined.RotateRight
@@ -34,6 +38,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
@@ -70,13 +77,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.sin
 import kotlin.math.roundToInt
 
 private val PanelColor = Color(0xFF1F1F23)
 private val EditorBg = Color(0xFF101010)
 
-private enum class Tool { NONE, CROP, VOLUME }
+private enum class Tool { NONE, CROP, SPEED, VOLUME }
 
 private class VideoEditorApp(val label: String, val icon: ImageBitmap?, val pkg: String, val cls: String)
 
@@ -136,6 +147,8 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
             var rotation by remember { mutableIntStateOf(0) }
             var mirror by remember { mutableStateOf(false) }
             var ratio by remember { mutableStateOf<Float?>(null) }
+            var angle by remember { mutableFloatStateOf(0f) }
+            var speed by remember { mutableFloatStateOf(1f) }
             var volume by remember { mutableFloatStateOf(1f) }
             var mute by remember { mutableStateOf(false) }
 
@@ -145,6 +158,9 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
             var pMirror by remember { mutableStateOf(false) }
             var pRatio by remember { mutableStateOf<Float?>(null) }
             var pVolume by remember { mutableFloatStateOf(1f) }
+            var pAngle by remember { mutableFloatStateOf(0f) }
+            var pSpeed by remember { mutableFloatStateOf(1f) }
+            var cropTab by remember { mutableIntStateOf(0) }     // 0 = straighten / rotate / mirror, 1 = aspect ratio
 
             var playing by remember { mutableStateOf(true) }
             var exportProgress by remember { mutableStateOf<Int?>(null) }   // null = not exporting
@@ -223,6 +239,10 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                 }
             }
 
+            // Live speed preview.
+            val shownSpeed = if (tool == Tool.SPEED) pSpeed else speed
+            LaunchedEffect(shownSpeed) { exo.setPlaybackSpeed(shownSpeed) }
+
             fun requestClose() {
                 when {
                     exportProgress != null -> { transformer[0]?.cancel(); transformer[0] = null; exportProgress = null }
@@ -233,223 +253,74 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
             BackHandler { requestClose() }
 
             fun openTool(t: Tool) {
-                pRotation = rotation; pMirror = mirror; pRatio = ratio; pVolume = volume
+                pRotation = rotation; pMirror = mirror; pRatio = ratio; pVolume = volume; pAngle = angle; pSpeed = speed
                 tool = t
             }
             fun applyTool() {
                 when (tool) {
-                    Tool.CROP -> { rotation = pRotation; mirror = pMirror; ratio = pRatio }
-                    Tool.VOLUME -> volume = pVolume
-                    Tool.NONE -> {}
-                }
-                tool = Tool.NONE
-            }
-
-            fun captureFrame() {
-                val t = exo.currentPosition
-                scope.launch(Dispatchers.IO) {
-                    val ok = runCatching {
-                        val r = MediaMetadataRetriever()
-                        try {
-                            r.setDataSource(ctx, media.uri)
-                            val bmp = r.getFrameAtTime(t * 1000, MediaMetadataRetriever.OPTION_CLOSEST)
-                            if (bmp != null) saveJpeg(ctx, bmp, "Album_${System.currentTimeMillis()}.jpg")
-                            bmp != null
-                        } finally { r.release() }
-                    }.getOrDefault(false)
-                    if (ok) withContext(Dispatchers.Main) { Toast.makeText(ctx, R.string.ve_frame_saved, Toast.LENGTH_SHORT).show() }
-                }
-            }
-
-            fun save() {
-                exo.pause()
-                val out = File(ctx.cacheDir, "export_${System.currentTimeMillis()}.mp4")
-                val spec = VideoEditSpec(
-                    trimStart, trimEnd, rotation, mirror, mute, ratio, vsize.first, vsize.second, volume = volume,
-                )
-                exportProgress = 0
-                try {
-                    transformer[0] = VideoExport.start(ctx, media.uri, spec, out) { ok ->
-                        transformer[0] = null
-                        scope.launch {
-                            val saved = ok && withContext(Dispatchers.IO) {
-                                saveVideoCopy(ctx, out, media.name.substringBeforeLast('.') + "_edited.mp4", media.dateTaken)
-                            }
-                            out.delete()
-                            exportProgress = null
-                            if (saved) {
-                                Toast.makeText(ctx, R.string.ve_saved, Toast.LENGTH_SHORT).show()
-                                onSaved()
-                            } else {
-                                Toast.makeText(ctx, R.string.ve_failed, Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    }
-                } catch (_: Throwable) {
-                    exportProgress = null
-                    Toast.makeText(ctx, R.string.ve_failed, Toast.LENGTH_LONG).show()
-                }
-            }
-
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                // ---- top bar ----
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton({ requestClose() }) { Icon(Icons.Filled.Close, stringResource(R.string.close)) }
-                    Spacer(Modifier.weight(1f))
-                    Button(
-                        { save() }, enabled = exportProgress == null && tool == Tool.NONE,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD0BCFF), contentColor = Color(0xFF1B1530)),
-                    ) { Text(stringResource(R.string.save)) }
-                }
-
-                // ---- preview (rotation / mirror / crop are shown live) ----
-                val showRotation = if (tool == Tool.CROP) pRotation else rotation
-                val showMirror = if (tool == Tool.CROP) pMirror else mirror
-                val showRatio = if (tool == Tool.CROP) pRatio else ratio
-                Box(
-                    Modifier.weight(1f).fillMaxWidth().onSizeChanged { box = it },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val fit = if (showRotation % 180 != 0 && box.width > 0 && box.height > 0)
-                        minOf(box.width.toFloat() / box.height, box.height.toFloat() / box.width) else 1f
-                    Box(
-                        (if (showRatio != null) Modifier.aspectRatio(showRatio) else Modifier.fillMaxSize())
-                            .graphicsLayer {
-                                rotationZ = showRotation.toFloat()
-                                scaleX = fit * (if (showMirror) -1f else 1f)
-                                scaleY = fit
-                            }
-                            .clip(RectangleShape)
-                            .clickable(
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                indication = null,
-                            ) { if (exo.isPlaying) exo.pause() else exo.play() },
-                    ) {
-                        AndroidView(
-                            factory = { c ->
-                                PlayerView(c).apply {
-                                    useController = false
-                                    setShutterBackgroundColor(0)
-                                    player = exo
-                                }
-                            },
-                            update = { it.resizeMode = if (showRatio != null) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-
-                // ---- play / frame capture + time / mute ----
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton({ if (exo.isPlaying) exo.pause() else exo.play() }) {
-                        Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, Modifier.size(28.dp))
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Surface(onClick = { captureFrame() }, shape = CircleShape, color = PanelColor) {
-                        Row(
-                            Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(Icons.Filled.PhotoCamera, null, Modifier.size(22.dp))
-                            Text(
-                                formatDuration(pos.coerceIn(0L, dur)),
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Text(
-                                "/ " + formatDuration(dur),
-                                style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.6f),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    IconButton({ mute = !mute }) {
-                        Icon(if (mute) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp, null, Modifier.size(26.dp))
-                    }
-                }
-
-                // ---- trim timeline ----
-                TrimTimeline(
-                    thumbs = thumbs, dur = dur, start = trimStart, end = trimEnd, pos = pos,
-                    onRange = { s, e, startMoved ->
-                        trimStart = s; trimEnd = e
-                        exo.seekTo(if (startMoved) s else (e - 600L).coerceAtLeast(s))
-                    },
-                    onSeek = { exo.seekTo(it) },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-
-                // ---- tools ----
-                when (tool) {
-                    Tool.NONE -> {
-                        Row(
-                            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            ToolTile(Icons.Outlined.CropRotate, stringResource(R.string.ve_tool_crop)) { openTool(Tool.CROP) }
-                            ToolTile(Icons.Outlined.VolumeUp, stringResource(R.string.ve_tool_volume)) { openTool(Tool.VOLUME) }
-                        }
-                        // Other video editors installed on the phone.
-                        val editors = remember(media.id) { queryVideoEditors(ctx, media) }
-                        if (editors.isNotEmpty()) {
-                            Text(
-                                stringResource(R.string.ve_other_apps), Modifier.padding(start = 16.dp),
-                                style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f),
-                            )
-                            Row(
-                                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                editors.forEach { e ->
-                                    Column(
-                                        Modifier.clickable {
-                                            exo.pause()
-                                            val i = Intent(Intent.ACTION_EDIT).setDataAndType(media.uri, "video/*")
-                                                .setClassName(e.pkg, e.cls)
-                                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                                            try { ctx.startActivity(i) } catch (_: Exception) {
-                                                Toast.makeText(ctx, R.string.no_editor, Toast.LENGTH_SHORT).show()
-                                            }
-                                        }.padding(horizontal = 10.dp, vertical = 6.dp).widthIn(max = 72.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                    ) {
-                                        if (e.icon != null) Image(e.icon, e.label, Modifier.size(32.dp)) else Icon(Icons.Outlined.Edit, null)
-                                        Text(e.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, color = Color.White.copy(alpha = 0.75f))
-                                    }
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
-
                     Tool.CROP -> {
                         Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                PanelButton(Icons.Outlined.Flip, stringResource(R.string.ve_mirror), pMirror) { pMirror = !pMirror }
+                            if (cropTab == 0) {
                                 Row(
-                                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    PanelButton(Icons.Outlined.Flip, stringResource(R.string.ve_mirror), pMirror) { pMirror = !pMirror }
+                                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("${pAngle.roundToInt()}°", style = MaterialTheme.typography.labelLarge)
+                                        AngleDial(pAngle, { pAngle = it })
+                                    }
+                                    PanelButton(Icons.Outlined.RotateRight, stringResource(R.string.ve_rotate), false) { pRotation = (pRotation + 90) % 360 }
+                                }
+                            } else {
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     listOf<Pair<Float?, String>>(
                                         null to stringResource(R.string.ve_original), 1f to "1:1", 16f / 9f to "16:9",
-                                        9f / 16f to "9:16", 4f / 5f to "4:5", 3f / 4f to "3:4",
+                                        9f / 16f to "9:16", 4f / 3f to "4:3", 3f / 4f to "3:4", 5f / 4f to "5:4", 4f / 5f to "4:5",
                                     ).forEach { (rv, label) ->
                                         FilterChip(pRatio == rv, { pRatio = rv }, { Text(label) })
                                     }
                                 }
-                                PanelButton(Icons.Outlined.RotateRight, stringResource(R.string.ve_rotate), false) { pRotation = (pRotation + 90) % 360 }
                             }
-                            ToolActions(stringResource(R.string.ve_tool_crop), onCancel = { tool = Tool.NONE }, onApply = { applyTool() })
+                            ToolBar(onCancel = { tool = Tool.NONE }, onApply = { applyTool() }) {
+                                Surface(shape = CircleShape, color = PanelColor) {
+                                    Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        TabIcon(Icons.Outlined.CropRotate, stringResource(R.string.ve_straighten), cropTab == 0) { cropTab = 0 }
+                                        TabIcon(Icons.Outlined.AspectRatio, stringResource(R.string.ve_aspect), cropTab == 1) { cropTab = 1 }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Tool.SPEED -> {
+                        Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                            Column(Modifier.padding(horizontal = 24.dp)) {
+                                Text(
+                                    stringResource(R.string.ve_speed_value, if (pSpeed == pSpeed.toInt().toFloat()) pSpeed.toInt().toString() else pSpeed.toString()),
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    listOf(0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f).forEach { v ->
+                                        FilterChip(
+                                            pSpeed == v, { pSpeed = v },
+                                            { Text(if (v == v.toInt().toFloat()) "${v.toInt()}×" else "$v×") },
+                                        )
+                                    }
+                                }
+                                Text(
+                                    stringResource(R.string.ve_result_length, formatDuration(((trimEnd - trimStart) / pSpeed).toLong())),
+                                    style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f),
+                                )
+                            }
+                            ToolActions(stringResource(R.string.ve_tool_speed), onCancel = { tool = Tool.NONE }, onApply = { applyTool() })
                         }
                     }
 
@@ -517,6 +388,14 @@ private fun PanelButton(icon: ImageVector, label: String, active: Boolean, onCli
 /** The cross / title / check row at the bottom of an open tool. */
 @Composable
 private fun ToolActions(title: String, onCancel: () -> Unit, onApply: () -> Unit) {
+    ToolBar(onCancel, onApply) {
+        Text(title, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+/** Cross on the left, check on the right, whatever [center] shows in the middle. */
+@Composable
+private fun ToolBar(onCancel: () -> Unit, onApply: () -> Unit, center: @Composable () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -525,10 +404,55 @@ private fun ToolActions(title: String, onCancel: () -> Unit, onApply: () -> Unit
         Surface(onClick = onCancel, shape = CircleShape, color = PanelColor, modifier = Modifier.weight(1f).height(52.dp)) {
             Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Close, null) }
         }
-        Text(title, Modifier.weight(1.2f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+        Box(Modifier.weight(1.4f), contentAlignment = Alignment.Center) { center() }
         Surface(onClick = onApply, shape = CircleShape, color = Color(0xFFD0BCFF), contentColor = Color(0xFF1B1530), modifier = Modifier.weight(1f).height(52.dp)) {
             Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Check, null) }
         }
+    }
+}
+
+@Composable
+private fun TabIcon(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(CircleShape)
+            .background(if (selected) Color(0xFFD0BCFF) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+    ) {
+        Icon(icon, label, tint = if (selected) Color(0xFF1B1530) else Color.White)
+    }
+}
+
+/** A ruler you drag sideways to turn the picture a little (-45 to +45 degrees); it clicks to 0 near the middle. */
+@Composable
+private fun AngleDial(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier) {
+    val cur by rememberUpdatedState(value)
+    val change by rememberUpdatedState(onChange)
+    val pxPerDeg = with(LocalDensity.current) { 6.dp.toPx() }
+    var raw by remember { mutableFloatStateOf(value) }
+    Canvas(
+        modifier.fillMaxWidth().height(44.dp)
+            .clip(RoundedCornerShape(18.dp)).background(PanelColor)
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(onDragStart = { raw = cur }) { c, dx ->
+                    c.consume()
+                    raw = (raw - dx / pxPerDeg).coerceIn(-45f, 45f)
+                    change(if (abs(raw) < 0.7f) 0f else raw)
+                }
+            },
+    ) {
+        val cx = size.width / 2f
+        for (k in -15..15) {
+            val x = cx + (k * 3f - cur) * pxPerDeg
+            if (x < 0f || x > size.width) continue
+            val tall = k % 5 == 0
+            drawLine(
+                Color.White.copy(alpha = if (tall) 0.85f else 0.4f),
+                Offset(x, size.height * (if (tall) 0.26f else 0.36f)), Offset(x, size.height * (if (tall) 0.74f else 0.64f)),
+                strokeWidth = 2f,
+            )
+        }
+        drawLine(Color.White, Offset(cx, 5f), Offset(cx, size.height - 5f), strokeWidth = 4f, cap = StrokeCap.Round)
     }
 }
 
