@@ -76,7 +76,7 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ViewerScreen(
     vm: MainViewModel, req: ViewerRequest, ready: Boolean, onClose: () -> Unit, onDragClose: (Float) -> Unit,
