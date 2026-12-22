@@ -87,19 +87,19 @@ class ThumbKeyer : Keyer<ThumbKey> {
 
 class ThumbFetcher(private val ctx: Context, private val data: ThumbKey) : Fetcher {
     override suspend fun fetch(): FetchResult {
-        // Reuse the exact corrected pixels from the persistent app cache whenever the mirror decision is known.
-        // On a first-ever visit, keep the old fast path: show the system thumbnail immediately and resolve mirror
-        // detection asynchronously; the resulting corrected thumbnail is persisted on the next request/preload.
-        val bmp = ThumbnailDiskCache.getOrCreate(ctx, data.uri, data.px, detectMirror = false)
-            ?: withContext(Dispatchers.IO) {
-                val own = when {
-                    ExifUtil.peekMirror(ctx, data.uri) == true -> ExifUtil.decodeDisplay(ctx, data.uri, data.px)
-                    isFlippedImage() -> ExifUtil.decodeOriented(ctx, data.uri, data.px)
-                    else -> null
-                }
-                own ?: ctx.contentResolver.loadThumbnail(data.uri, Size(data.px, data.px), null)
+        val bmp = withContext(Dispatchers.IO) {
+            // The system thumbnail ignores EXIF mirror flags (front-camera "mirror" photos), so decode those ourselves.
+            // Pictures already found to need the mirror correction are drawn by the SAME decoder as the viewer, so the grid,
+            // the preview and the full picture are identical from the very first frame.
+            val own = when {
+                ExifUtil.peekMirror(ctx, data.uri) == true -> ExifUtil.decodeDisplay(ctx, data.uri, data.px)
+                isFlippedImage() -> ExifUtil.decodeOriented(ctx, data.uri, data.px)
+                else -> null
             }
-        // Resolve unknown front-camera mirror flags away from the rendering path.
+            own ?: ctx.contentResolver.loadThumbnail(data.uri, Size(data.px, data.px), null)
+        }
+        // Background: decide right away (once per picture, remembered) how this picture must be oriented, so opening it
+        // later needs no work at all. Runs after the thumbnail is on its way, never in front of it.
         MirrorPrep.enqueue(ctx, data.uri)
         return DrawableResult(BitmapDrawable(ctx.resources, bmp), isSampled = false, dataSource = DataSource.DISK)
     }
