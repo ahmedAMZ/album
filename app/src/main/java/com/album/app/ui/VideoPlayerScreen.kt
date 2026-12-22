@@ -39,11 +39,13 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.album.app.R
 import com.album.app.data.Media
+import com.album.app.util.PlayerFactory
 import com.album.app.util.findActivity
 import com.album.app.util.formatDuration
 import com.album.app.util.saveJpeg
@@ -66,11 +68,17 @@ fun VideoPlayerScreen(
     val prefs = remember { ctx.getSharedPreferences("positions", Context.MODE_PRIVATE) }
     val audio = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
-    val player = remember {
-        ExoPlayer.Builder(ctx).build().apply {
+    // level 0 = hardware decoders; if the phone's chip refuses the video the player is rebuilt with software decoders
+    // first (level 1) and carries on from the same spot. [retry] rebuilds it on request.
+    var level by remember { mutableIntStateOf(0) }
+    var retry by remember { mutableIntStateOf(0) }
+    var resumeAt by remember { mutableLongStateOf(-1L) }
+    var error by remember { mutableStateOf<PlaybackException?>(null) }
+    val player = remember(level, retry) {
+        PlayerFactory.create(ctx, level).apply {
             setMediaItem(MediaItem.fromUri(media.uri))
             prepare()
-            val saved = prefs.getLong(media.id.toString(), 0L)
+            val saved = if (resumeAt >= 0) resumeAt else prefs.getLong(media.id.toString(), 0L)
             if (saved > 0) seekTo(saved)
             playWhenReady = true
         }
@@ -89,7 +97,23 @@ fun VideoPlayerScreen(
         val l = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_READY) dur = player.duration.coerceAtLeast(1L)
+                if (state == Player.STATE_READY) { dur = player.duration.coerceAtLeast(1L); error = null }
+            }
+            override fun onPlayerError(e: PlaybackException) {
+                val decoderProblem = e.errorCode in intArrayOf(
+                    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+                    PlaybackException.ERROR_CODE_DECODING_FAILED,
+                    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+                    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                    PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+                    PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
+                )
+                if (decoderProblem && level == 0) {
+                    resumeAt = player.currentPosition
+                    level = 1                      // rebuild with software decoders and continue
+                } else {
+                    error = e
+                }
             }
         }
         player.addListener(l)
@@ -109,6 +133,7 @@ fun VideoPlayerScreen(
         }
     }
 
+    LaunchedEffect(level) { if (level > 0) hud = Hud(null, ctx.getString(R.string.vp_software)) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
     LaunchedEffect(player) { while (true) { pos = player.currentPosition; delay(250) } }
     LaunchedEffect(controls, playing, scrub) { if (controls && playing && scrub == null) { delay(3500); onControls(false) } }
@@ -206,8 +231,38 @@ fun VideoPlayerScreen(
                     keepScreenOn = true
                 }
             },
+            update = { it.player = player },     // follows the player when it is rebuilt
             modifier = Modifier.fillMaxSize(),
         )
+
+        error?.let {
+            Column(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.75f)).padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                Text(stringResource(R.string.vp_error_title), style = MaterialTheme.typography.titleLarge, color = Color.White)
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.vp_error_hint), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f))
+                Spacer(Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton({ error = null; resumeAt = player.currentPosition.coerceAtLeast(0L); retry++ }) { Text(stringResource(R.string.vp_retry)) }
+                    Button({
+                        try {
+                            ctx.startActivity(
+                                android.content.Intent.createChooser(
+                                    android.content.Intent(android.content.Intent.ACTION_VIEW)
+                                        .setDataAndType(media.uri, "video/*")
+                                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                                    null,
+                                ),
+                            )
+                        } catch (_: Exception) {
+                            Toast.makeText(ctx, R.string.no_editor, Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Text(stringResource(R.string.vp_open_external)) }
+                }
+            }
+        }
 
         AnimatedVisibility(controls && !locked, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {

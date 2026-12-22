@@ -122,13 +122,11 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
             val scope = rememberCoroutineScope()
             val density = LocalDensity.current
 
-            // Keep one effect instance for the lifetime of the player. Replacing the effects
-            // list for every slider tick forces Media3 to rebuild its GL processing chain and
-            // can stall playback. Only the matrix data is changed while the video is running.
-            val liveColorMatrix = remember { MutableRgbMatrix() }
+            // The colour changes are NOT applied through Media3's GL effect chain in the preview any more (it did not
+            // reliably redraw, and never while paused). The picture is drawn on a TextureView and the colour matrix is
+            // set as that view's layer paint, which re-draws the current frame immediately - playing or paused.
             val exo = remember {
-                ExoPlayer.Builder(ctx).build().apply {
-                    setVideoEffects(listOf<Effect>(liveColorMatrix))
+                com.album.app.util.PlayerFactory.create(ctx, 0, handleAudioFocus = false).apply {
                     setMediaItem(MediaItem.fromUri(media.uri))
                     prepare()
                     playWhenReady = true
@@ -195,50 +193,20 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                     delay(250)
                 }
             }
-            // Live playback uses one stable Media3 effect instance. A paused SurfaceView may
-            // retain its previously rendered buffer even after the matrix changes; seeking to
-            // the exact same timestamp is not guaranteed to request another frame. Therefore,
-            // while paused, render the current source frame into a Compose Image and apply the
-            // same colour matrix there. Playback continues to use the Media3 GL effect.
             val gl = VideoColor.glMatrix(ed)
             val glKey = gl?.contentHashCode() ?: 0
-            LaunchedEffect(glKey) {
-                liveColorMatrix.update(gl)
-            }
-            var pausedPreview by remember(media.uri) { mutableStateOf<ImageBitmap?>(null) }
-            LaunchedEffect(playing, pos, glKey, media.uri) {
-                if (!playing && exo.playbackState == Player.STATE_READY) {
-                    // Avoid extracting a frame for every rapid slider event; the latest state wins.
-                    delay(45)
-                    val frame = withContext(Dispatchers.IO) {
-                        val retriever = MediaMetadataRetriever()
-                        try {
-                            retriever.setDataSource(ctx, media.uri)
-                            retriever.getFrameAtTime(
-                                pos.coerceAtLeast(0L) * 1000L,
-                                MediaMetadataRetriever.OPTION_CLOSEST,
-                            )?.asImageBitmap()
-                        } catch (_: Throwable) {
-                            null
-                        } finally {
-                            try { retriever.release() } catch (_: Throwable) { }
-                        }
-                    }
-                    if (!playing) pausedPreview = frame
-                } else {
-                    pausedPreview = null
-                }
-            }
-            val pausedColorFilter = remember(glKey) {
+            val colorPaint = remember(glKey) {
                 gl?.let { m ->
-                    // Convert Media3's column-major 4x4 matrix to Compose's row-major 4x5 matrix.
+                    // Media3's column-major 4x4 colour matrix -> Android's row-major 4x5 colour matrix (offsets in 0..255).
                     val cm = floatArrayOf(
-                        m[0], m[4], m[8],  m[12], 0f,
-                        m[1], m[5], m[9],  m[13], 0f,
-                        m[2], m[6], m[10], m[14], 0f,
-                        m[3], m[7], m[11], m[15], 0f,
+                        m[0], m[4], m[8], 0f, m[12] * 255f,
+                        m[1], m[5], m[9], 0f, m[13] * 255f,
+                        m[2], m[6], m[10], 0f, m[14] * 255f,
+                        0f, 0f, 0f, 1f, 0f,
                     )
-                    ColorFilter.colorMatrix(ColorMatrix(cm))
+                    android.graphics.Paint().apply {
+                        colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(cm))
+                    }
                 }
             }
             LaunchedEffect(ed.speed) { exo.setPlaybackSpeed(ed.speed) }
@@ -341,27 +309,10 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                                 },
                             ) {
                                 AndroidView(
-                                    factory = { c ->
-                                        PlayerView(c).apply {
-                                            useController = false
-                                            setShutterBackgroundColor(0)
-                                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                            player = exo
-                                        }
-                                    },
+                                    factory = { c -> android.view.TextureView(c).also { exo.setVideoTextureView(it) } },
+                                    update = { tv -> tv.setLayerPaint(colorPaint) },
                                     modifier = Modifier.fillMaxSize(),
                                 )
-                                // This overlay is the authoritative paused preview. It updates
-                                // for every filter/adjustment without starting playback.
-                                if (!playing && pausedPreview != null) {
-                                    Image(
-                                        bitmap = pausedPreview!!,
-                                        contentDescription = null,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Fit,
-                                        colorFilter = pausedColorFilter,
-                                    )
-                                }
                             }
                         }
                     }

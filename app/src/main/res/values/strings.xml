@@ -219,4 +219,9 @@
     <string name="update_failed">Couldn\'t download the update. Check your connection and try again.</string>
     <string name="update_allow">To install the update, allow Album to install apps, then come back to this window.</string>
     <string name="update_allow_button">Allow</string>
+    <string name="vp_software">Software decoding: this video is heavy for the phone's chip</string>
+    <string name="vp_error_title">This video can't be played</string>
+    <string name="vp_error_hint">The phone could not decode its format or size, even with software decoding.</string>
+    <string name="vp_retry">Try again</string>
+    <string name="vp_open_external">Open with another app</string>
 </resources>
