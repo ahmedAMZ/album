@@ -98,6 +98,7 @@ fun AlbumRoot(vm: MainViewModel) {
     ).let { fresh -> remember { fresh } }
 
     val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
     val registry = remember { CellRegistry() }
     val progress = remember { Animatable(0f) }
     val byId by vm.byId.collectAsStateWithLifecycle()
@@ -119,6 +120,8 @@ fun AlbumRoot(vm: MainViewModel) {
             currentId = id
             heroFrom = registry.rect(req.origin, id)
             heroMedia = byId[id]
+            // Background: start decoding the viewer's first picture right now, the open animation hides the few ms it takes.
+            byId[id]?.takeIf { !it.isVideo }?.let { ctx.imageLoader.enqueue(com.album.app.util.previewRequest(ctx, it.uri, com.album.app.util.ImageVersion.of(it.id))) }
             dragOffset = 0f
             registry.hiddenKey = "${req.origin}-$id"
             heroOn = true
@@ -198,10 +201,16 @@ private fun Hero(m: Media, from: Rect?, progress: () -> Float, dragOffset: Float
     val ctx = LocalContext.current
     val bmp = remember(m.uri) { ctx.imageLoader.memoryCache?.get(MemoryCache.Key(com.album.app.util.thumbCacheKey(m.uri, 256, com.album.app.util.ImageVersion.of(m.id))))?.bitmap }
     val aspect = remember(m.uri, bmp) {
+        val t = if (bmp != null && bmp.height > 0) bmp.width.toFloat() / bmp.height else 0f
+        val d = if (m.width > 0 && m.height > 0) m.width.toFloat() / m.height else 0f
+        fun near(a: Float, b: Float) = a > 0f && b > 0f && kotlin.math.abs(a - b) / b < 0.06f
         when {
-            bmp != null && bmp.height > 0 -> bmp.width.toFloat() / bmp.height
-            m.width > 0 && m.height > 0 -> m.width.toFloat() / m.height
-            else -> 1f
+            t == 0f && d == 0f -> 1f
+            t == 0f -> d
+            d == 0f -> t
+            near(t, d) -> t                 // thumbnail and file agree
+            near(t, 1f / d) -> t            // file stored turned by 90 degrees: the thumbnail is the upright one
+            else -> d                       // thumbnail is framed differently (mirrored photos): trust the real size
         }
     }
     Box(

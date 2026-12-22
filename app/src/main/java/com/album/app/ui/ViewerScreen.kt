@@ -103,6 +103,13 @@ fun ViewerScreen(
     var chrome by remember { mutableStateOf(false) }   // first open: only the photo / video
     var info by remember { mutableStateOf(false) }
     val cur = items[pager.currentPage.coerceIn(0, items.lastIndex)]
+    // Background: small previews of the neighbouring pictures, so swiping to them shows the right picture at once.
+    LaunchedEffect(pager.settledPage, items.size) {
+        for (d in intArrayOf(1, -1)) {
+            val n = items.getOrNull(pager.settledPage + d) ?: continue
+            if (!n.isVideo) ctx.imageLoader.enqueue(com.album.app.util.previewRequest(ctx, n.uri, ImageVersion.of(n.id)))
+        }
+    }
     val scope = rememberCoroutineScope()
     var pendingRemove by remember { mutableStateOf<Long?>(null) }
     val launchSender = rememberIntentSenderLauncher {
@@ -448,14 +455,16 @@ private fun ViewerPage(
             }
             // While the open animation runs only the (already cached) thumbnail is shown - decoding a 2048px bitmap
             // in the middle of the animation is what made it stutter. The sharp version loads once it has settled.
+            // (The first picture is our own small decode, not the system thumbnail: that one can be framed differently
+            // for mirrored photos, which showed up as a sudden "zoom" when the sharp version arrived.)
             val thumbReq = remember(m.uri, imgVer) {
-                ImageRequest.Builder(ctx).data(ThumbKey(m.uri, 256, imgVer)).size(256).crossfade(false).build()
+                com.album.app.util.previewRequest(ctx, m.uri, imgVer, thumbCacheKey(m.uri, 256, imgVer))
             }
             // ImageRequest.equals() ignores nothing: without a changing key/parameter an identical request would never reload.
             val fullReq = remember(m.uri, ver, imgVer) {
                 ImageRequest.Builder(ctx).data(FullKey(m.uri, 2048, imgVer * 1000 + ver)).size(2048)
                     .memoryCacheKey("full:${m.uri}:$imgVer:$ver").setParameter("v", imgVer * 1000 + ver)
-                    .placeholderMemoryCacheKey(thumbCacheKey(m.uri, 256, imgVer)).crossfade(false).build()
+                    .placeholderMemoryCacheKey(com.album.app.util.previewCacheKey(m.uri, imgVer)).crossfade(false).build()
             }
             AsyncImage(
                 model = if (settled) fullReq else thumbReq, contentDescription = m.name, contentScale = ContentScale.Fit,

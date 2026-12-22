@@ -12,6 +12,7 @@ import coil.fetch.DrawableResult
 import coil.fetch.FetchResult
 import coil.fetch.Fetcher
 import coil.key.Keyer
+import coil.request.ImageRequest
 import coil.request.Options
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,6 +41,22 @@ fun thumbCacheKey(uri: Uri, px: Int, v: Int): String = if (v == 0) "thumb:$uri:$
  * disagree with the thumbnail about rotation or mirroring (front-camera "mirror" photos carry only an EXIF flip flag).
  */
 data class FullKey(val uri: Uri, val px: Int, val v: Int = 0)
+
+/**
+ * First picture the viewer shows, decoded by the very same code as the final picture (same mirroring, same framing),
+ * so when the sharp version replaces it nothing moves or "zooms". It is small, so it is ready within a few
+ * milliseconds; it is requested in the background at the moment a picture is tapped and again for the neighbours.
+ */
+const val PREVIEW_PX = 640
+
+fun previewCacheKey(uri: Uri, v: Int): String = "prev:$uri:$v"
+
+fun previewRequest(ctx: Context, uri: Uri, v: Int, placeholderKey: String? = null): ImageRequest =
+    ImageRequest.Builder(ctx)
+        .data(FullKey(uri, PREVIEW_PX, v * 1000 + 999)).size(PREVIEW_PX)
+        .memoryCacheKey(previewCacheKey(uri, v))
+        .apply { if (placeholderKey != null) placeholderMemoryCacheKey(placeholderKey) }
+        .crossfade(false).build()
 
 class FullKeyer : Keyer<FullKey> {
     override fun key(data: FullKey, options: Options): String = "full:${data.uri}:${data.px}:${data.v}"
