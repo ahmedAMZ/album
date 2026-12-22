@@ -21,6 +21,7 @@ data class MediaDetails(
     val lon: Double? = null,
     val place: String? = null,
     val videoInfo: String? = null,    // "30 fps · 17.2 Mbps"
+    val orientation: String? = null,  // "7 (mirrored)" - the EXIF orientation the file carries, for diagnosing flipped photos
 )
 
 @Suppress("DEPRECATION")
@@ -33,7 +34,14 @@ object MediaInfo {
     }
 
     private fun image(ctx: Context, m: Media): MediaDetails {
-        val exif = openExif(ctx, m) ?: return MediaDetails()
+        val exif = openExif(ctx, m) ?: return MediaDetails(orientation = "?")
+        val o = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, 0)
+        val orientationText = when (o) {
+            0 -> "none (pixels shown as they are)"
+            1 -> "1 (normal)"
+            2, 4, 5, 7 -> "$o (mirrored)"
+            else -> "$o (rotated)"
+        }
         val make = exif.getAttribute(ExifInterface.TAG_MAKE)?.trim().orEmpty()
         val model = exif.getAttribute(ExifInterface.TAG_MODEL)?.trim().orEmpty()
         // "Samsung Samsung SM-S918B" -> "Samsung SM-S918B"
@@ -56,7 +64,7 @@ object MediaInfo {
             phone = phone,
             lens = exif.getAttribute("LensModel")?.trim()?.ifBlank { null },
             shooting = parts.joinToString("  ·  ").ifBlank { null },
-            flash = flash,
+            flash = flash, orientation = orientationText,
             lat = if (has) ll[0].toDouble() else null, lon = if (has) ll[1].toDouble() else null,
         )
     }

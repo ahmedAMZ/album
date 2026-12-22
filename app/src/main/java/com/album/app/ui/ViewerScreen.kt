@@ -450,7 +450,7 @@ private fun ViewerPage(
             val fullReq = remember(m.uri, ver, imgVer) {
                 ImageRequest.Builder(ctx).data(FullKey(m.uri, 2048, imgVer * 1000 + ver)).size(2048)
                     .memoryCacheKey("full:${m.uri}:$imgVer:$ver").setParameter("v", imgVer * 1000 + ver)
-                    .placeholderMemoryCacheKey(thumbCacheKey(m.uri, 256, imgVer)).crossfade(140).build()
+                    .placeholderMemoryCacheKey(thumbCacheKey(m.uri, 256, imgVer)).crossfade(false).build()
             }
             AsyncImage(
                 model = if (settled) fullReq else thumbReq, contentDescription = m.name, contentScale = ContentScale.Fit,
@@ -560,6 +560,7 @@ private fun InfoPanel(visible: Boolean, m: Media, onDismiss: () -> Unit) {
                             )
                         }
                         if (d != null && d.flash) InfoRow(Icons.Outlined.FlashOn, R.string.info_flash, stringResource(R.string.info_flash_on))
+                        d?.orientation?.let { InfoRow(Icons.Outlined.Flip, R.string.info_orientation, it) }
                         val lat = d?.lat
                         val lon = d?.lon
                         if (d != null && lat != null && lon != null) {

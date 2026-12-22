@@ -158,6 +158,7 @@
     <string name="info_phone">الهاتف</string>
     <string name="info_camera">الكاميرا</string>
     <string name="info_location">الموقع</string>
+    <string name="info_orientation">اتجاه الصورة (EXIF)</string>
     <string name="info_flash">الفلاش</string>
     <string name="info_flash_on">تم استخدام الفلاش</string>
     <string name="info_video">الفيديو</string>

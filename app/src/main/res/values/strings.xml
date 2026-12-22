@@ -158,6 +158,7 @@
     <string name="info_phone">Phone</string>
     <string name="info_camera">Camera</string>
     <string name="info_location">Location</string>
+    <string name="info_orientation">EXIF orientation</string>
     <string name="info_flash">Flash</string>
     <string name="info_flash_on">Flash fired</string>
     <string name="info_video">Video</string>
