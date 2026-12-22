@@ -363,7 +363,72 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                 }
             }
 
-            renderToolPanel()
+            if (tool == Tool.NONE) {
+                Column(Modifier.fillMaxSize().background(EditorBg), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.cancel)) }
+                        Text(stringResource(R.string.ve_title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        TextButton(enabled = exportProgress == null, onClick = {
+                            val out = File(ctx.cacheDir, "album-video-${System.currentTimeMillis()}.mp4")
+                            val spec = VideoEditSpec(trimStart, trimEnd, rotation, mirror, mute, ratio, vsize.first, vsize.second, volume, angle, speed)
+                            exportProgress = 0
+                            exo.pause()
+                            try {
+                                transformer[0] = VideoExport.start(ctx, media.uri, spec, out) { ok ->
+                                    scope.launch {
+                                        val saved = if (ok && out.exists() && out.length() > 0L) withContext(Dispatchers.IO) {
+                                            saveVideoCopy(ctx, out, "Album_${System.currentTimeMillis()}.mp4", media.dateTaken)
+                                        } else false
+                                        runCatching { out.delete() }
+                                        transformer[0] = null
+                                        exportProgress = null
+                                        if (saved) {
+                                            Toast.makeText(ctx, R.string.ve_saved, Toast.LENGTH_SHORT).show()
+                                            onSaved()
+                                        } else {
+                                            Toast.makeText(ctx, R.string.ve_failed, Toast.LENGTH_LONG).show()
+                                            exo.play()
+                                        }
+                                    }
+                                }
+                            } catch (_: Throwable) {
+                                transformer[0] = null
+                                exportProgress = null
+                                Toast.makeText(ctx, R.string.ve_failed, Toast.LENGTH_LONG).show()
+                                exo.play()
+                            }
+                        }) { Text(stringResource(R.string.save)) }
+                    }
+                    AndroidView(
+                        modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp).clip(RoundedCornerShape(16.dp)).clipToBounds()
+                            .graphicsLayer { rotationZ = rotation.toFloat() + angle; scaleX = if (mirror) -1f else 1f },
+                        factory = { viewContext -> PlayerView(viewContext).apply {
+                            player = exo; useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                        } },
+                        update = { it.player = exo }
+                    )
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        IconButton(onClick = { if (exo.isPlaying) exo.pause() else exo.play() }) {
+                            Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null)
+                        }
+                        Text(formatDuration(pos), style = MaterialTheme.typography.labelMedium)
+                        Slider(Modifier.weight(1f), value = pos.coerceIn(0L, dur.coerceAtLeast(1L)).toFloat(),
+                            onValueChange = { exo.seekTo(it.toLong()) }, valueRange = 0f..dur.coerceAtLeast(1L).toFloat())
+                        Text(formatDuration(dur), style = MaterialTheme.typography.labelMedium)
+                    }
+                    TrimTimeline(thumbs, dur, trimStart, trimEnd, pos,
+                        onRange = { a, b, _ -> trimStart = a; trimEnd = b; exo.seekTo(a) },
+                        onSeek = { exo.seekTo(it) }, modifier = Modifier.padding(horizontal = 12.dp))
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ToolTile(Icons.Outlined.CropRotate, stringResource(R.string.ve_crop)) { openTool(Tool.CROP) }
+                        ToolTile(Icons.Outlined.Speed, stringResource(R.string.ve_tool_speed)) { openTool(Tool.SPEED) }
+                        ToolTile(Icons.Outlined.VolumeUp, stringResource(R.string.ve_tool_volume)) { openTool(Tool.VOLUME) }
+                    }
+                }
+            } else {
+                renderToolPanel()
+            }
 
             exportProgress?.let { p ->
                 AlertDialog(
