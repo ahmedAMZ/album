@@ -256,8 +256,25 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                 pRotation = rotation; pMirror = mirror; pRatio = ratio; pVolume = volume; pAngle = angle; pSpeed = speed
                 tool = t
             }
-            fun applyTool() {
+            fun commitTool() {
                 when (tool) {
+                    Tool.CROP -> {
+                        rotation = pRotation
+                        mirror = pMirror
+                        ratio = pRatio
+                        angle = pAngle
+                    }
+                    Tool.SPEED -> speed = pSpeed
+                    Tool.VOLUME -> volume = pVolume
+                    Tool.NONE -> Unit
+                }
+                tool = Tool.NONE
+            }
+
+            @Composable
+            fun renderToolPanel() {
+                when (tool) {
+                    Tool.NONE -> Unit
                     Tool.CROP -> {
                         Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                             if (cropTab == 0) {
@@ -286,7 +303,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                                     }
                                 }
                             }
-                            ToolBar(onCancel = { tool = Tool.NONE }, onApply = { applyTool() }) {
+                            ToolBar(onCancel = { tool = Tool.NONE }, onApply = { commitTool() }) {
                                 Surface(shape = CircleShape, color = PanelColor) {
                                     Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         TabIcon(Icons.Outlined.CropRotate, stringResource(R.string.ve_straighten), cropTab == 0) { cropTab = 0 }
@@ -320,7 +337,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                                     style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f),
                                 )
                             }
-                            ToolActions(stringResource(R.string.ve_tool_speed), onCancel = { tool = Tool.NONE }, onApply = { applyTool() })
+                            ToolActions(stringResource(R.string.ve_tool_speed), onCancel = { tool = Tool.NONE }, onApply = { commitTool() })
                         }
                     }
 
@@ -340,11 +357,13 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                                     TextButton({ pVolume = 1f }) { Text(stringResource(R.string.ve_reset)) }
                                 }
                             }
-                            ToolActions(stringResource(R.string.ve_tool_volume), onCancel = { tool = Tool.NONE }, onApply = { applyTool() })
+                            ToolActions(stringResource(R.string.ve_tool_volume), onCancel = { tool = Tool.NONE }, onApply = { commitTool() })
                         }
                     }
                 }
             }
+
+            renderToolPanel()
 
             exportProgress?.let { p ->
                 AlertDialog(
