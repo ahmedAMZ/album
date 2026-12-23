@@ -13,6 +13,8 @@ import com.album.app.ui.ExternalViewer
 import com.album.app.ui.MainViewModel
 import com.album.app.ui.theme.AlbumTheme
 
+internal const val EXTRA_DEFAULT_VIEWER_SETUP = "com.album.app.extra.DEFAULT_VIEWER_SETUP"
+
 /** A photo / video opened from another app (file manager, camera, chat...). Back returns to that app. */
 class ViewActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -30,6 +32,12 @@ class ViewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Android launches the selected handler once after the user taps "Always".
+        // This launch only completes default-app setup; do not display the sample media.
+        if (intent?.getBooleanExtra(EXTRA_DEFAULT_VIEWER_SETUP, false) == true) {
+            finish()
+            return
+        }
         val uri = intent?.data
         if (uri == null) {
             finish()

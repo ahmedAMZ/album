@@ -39,7 +39,11 @@ private fun defaultViewer(ctx: Context, intent: Intent): String? {
 private fun sampleIntent(sample: Media?, video: Boolean): Intent {
     val collection = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
     val uri = sample?.let { ContentUris.withAppendedId(collection, it.id) } ?: ContentUris.withAppendedId(collection, 1L)
+    // A real media URI is needed by Android's "Open with / Always" resolver. The
+    // marker lets ViewActivity immediately finish if Android launches Album after
+    // the user chooses it, instead of showing this sample image/video.
     return viewIntent(uri, sample?.mime?.ifEmpty { null } ?: if (video) "video/mp4" else "image/jpeg")
+        .putExtra(com.album.app.EXTRA_DEFAULT_VIEWER_SETUP, true)
 }
 
 /** Settings row + dialog: make Album the default app for photos and for videos. */
