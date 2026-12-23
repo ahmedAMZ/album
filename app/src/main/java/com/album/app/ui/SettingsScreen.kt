@@ -198,7 +198,6 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit) {
                 "unlock" -> { if (store.checkPattern(nodes)) { patternMode = null; showVault = true } }
             }
         }) }
-    }
     found?.let { info -> UpdateDialog(info) { found = null; status = UpdateStatus.IDLE } }
 }
 
