@@ -93,6 +93,7 @@
     <string name="discard">تجاهل</string>
     <string name="keep_editing">متابعة التعديل</string>
     <string name="ok">موافق</string>
+    <string name="clear">مسح</string>
     <string name="cancel">إلغاء</string>
     <string name="move_to">نقل إلى</string>
     <string name="new_folder">مجلد جديد</string>
