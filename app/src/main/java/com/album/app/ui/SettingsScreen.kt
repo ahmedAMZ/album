@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +36,11 @@ import androidx.compose.ui.unit.dp
 import com.album.app.R
 import com.album.app.util.UpdateChecker
 import com.album.app.util.UpdateInfo
+import com.album.app.data.PrivateVaultStore
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.Image
 import kotlinx.coroutines.launch
 
 /** One entry of the "what's new" list. The texts live in strings.xml (first item of the array = title, the rest = changes). */
@@ -62,6 +68,10 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var showLog by remember { mutableStateOf(false) }
     var showHidden by remember { mutableStateOf(false) }
+    var showVault by remember { mutableStateOf(false) }
+    var vaultEnabled by remember { mutableStateOf(PrivateVaultStore(ctx).isEnabled()) }
+    var patternMode by remember { mutableStateOf<String?>(null) } // setup, confirm, unlock
+    var firstPattern by remember { mutableStateOf<List<Int>>(emptyList()) }
     val hiddenFiles by vm.hiddenFiles.collectAsStateWithLifecycle()
     val hiddenFolders by vm.hiddenFolders.collectAsStateWithLifecycle()
     var tipsOn by remember { mutableStateOf(Tips.isEnabled(ctx)) }
@@ -71,11 +81,13 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit) {
         try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
     }
 
-    BackHandler { if (showLog) showLog = false else if (showHidden) showHidden = false else onClose() }
+    BackHandler { if (patternMode != null) patternMode = null else if (showLog) showLog = false else if (showHidden) showHidden = false else if (showVault) showVault = false else onClose() }
 
     Surface(Modifier.fillMaxSize()) {
         if (showLog) {
             ChangelogPage(versionName) { showLog = false }
+        } else if (showVault) {
+            PrivateVaultPage(onBack = { showVault = false })
         } else if (showHidden) {
             HiddenPage(vm) { showHidden = false }
         } else {
@@ -92,6 +104,28 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit) {
                     )
                     // Make Album the default viewer
                     DefaultAppItem(vm)
+                    // Independent Private Vault feature. Existing Hide behavior is intentionally untouched.
+                    ListItem(
+                        leadingContent = { Icon(Icons.Outlined.Shield, null, tint = MaterialTheme.colorScheme.primary) },
+                        headlineContent = { Text(stringResource(R.string.private_vault)) },
+                        supportingContent = { Text(stringResource(R.string.vault_setting_body)) },
+                        trailingContent = { Switch(vaultEnabled, { enabled ->
+                            vaultEnabled = enabled; PrivateVaultStore(ctx).setEnabled(enabled)
+                            if (enabled && !PrivateVaultStore(ctx).hasPattern()) patternMode = "setup"
+                        }) },
+                        modifier = Modifier.clickable {
+                            if (vaultEnabled) patternMode = if (PrivateVaultStore(ctx).hasPattern()) "unlock" else "setup"
+                        },
+                    )
+                    if (vaultEnabled) {
+                        ListItem(
+                            leadingContent = { Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.primary) },
+                            headlineContent = { Text(stringResource(R.string.vault_open)) },
+                            supportingContent = { Text(stringResource(R.string.vault_pattern_required)) },
+                            trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                            modifier = Modifier.clickable { patternMode = if (PrivateVaultStore(ctx).hasPattern()) "unlock" else "setup" },
+                        )
+                    }
                     // Hidden pictures, videos and folders
                     ListItem(
                         leadingContent = { Icon(Icons.Outlined.VisibilityOff, null, tint = MaterialTheme.colorScheme.primary) },
@@ -152,6 +186,19 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit) {
         }
     }
 
+    patternMode?.let { mode ->
+        PatternDialog(mode = mode, onCancel = { patternMode = null }, onPattern = { nodes ->
+            val store = PrivateVaultStore(ctx)
+            when (mode) {
+                "setup" -> { firstPattern = nodes; patternMode = "confirm" }
+                "confirm" -> {
+                    if (nodes == firstPattern) { store.setPattern(nodes); patternMode = null; showVault = true }
+                    else { firstPattern = emptyList(); patternMode = "setup" }
+                }
+                "unlock" -> { if (store.checkPattern(nodes)) { patternMode = null; showVault = true } }
+            }
+        }) }
+    }
     found?.let { info -> UpdateDialog(info) { found = null; status = UpdateStatus.IDLE } }
 }
 
@@ -273,6 +320,62 @@ private fun ChangelogPage(installed: String, onBack: () -> Unit) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun PatternDialog(mode: String, onCancel: () -> Unit, onPattern: (List<Int>) -> Unit) {
+    var nodes by remember(mode) { mutableStateOf(emptyList<Int>()) }
+    val title = when (mode) {
+        "setup" -> stringResource(R.string.vault_create_pattern)
+        "confirm" -> stringResource(R.string.vault_confirm_pattern)
+        else -> stringResource(R.string.vault_enter_pattern)
+    }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(title) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(stringResource(R.string.vault_pattern_hint), style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(12.dp))
+                for (r in 0..2) Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    for (c in 0..2) {
+                        val n = r * 3 + c
+                        FilledTonalButton(onClick = { if (n !in nodes) nodes = nodes + n }, modifier = Modifier.size(58.dp), contentPadding = PaddingValues(0.dp)) {
+                            Text(if (n in nodes) "${nodes.indexOf(n) + 1}" else "●")
+                        }
+                    }
+                }
+                Text(stringResource(R.string.vault_pattern_count, nodes.size), Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = { TextButton(onClick = { if (nodes.size >= 4) onPattern(nodes) }, enabled = nodes.size >= 4) { Text(stringResource(R.string.ok)) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+private fun PrivateVaultPage(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val store = remember { PrivateVaultStore(ctx) }
+    var entries by remember { mutableStateOf(store.entries()) }
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        PageHeader(stringResource(R.string.private_vault), onBack)
+        if (entries.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(stringResource(R.string.vault_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else LazyColumn(Modifier.weight(1f)) {
+            items(entries, key = { it.id }) { entry ->
+                ListItem(
+                    leadingContent = { Icon(if (entry.isVideo) Icons.Outlined.Videocam else Icons.Outlined.Image, null) },
+                    headlineContent = { Text(entry.name, maxLines = 1) },
+                    supportingContent = { Text(stringResource(R.string.vault_private_storage)) },
+                    trailingContent = { TextButton(onClick = {
+                        if (store.restore(entry)) entries = store.entries()
+                    }) { Text(stringResource(R.string.restore)) } },
+                )
             }
         }
     }

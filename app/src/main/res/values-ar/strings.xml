@@ -336,4 +336,19 @@
     <string name="default_app_empty">أضف ملفاً من هذا النوع إلى هاتفك أولاً.</string>
     <string name="default_app_failed">تعذر فتح شاشة النظام</string>
     <string name="default_app_close">إغلاق</string>
+    <string name="private_vault">الخزنة الخاصة</string>
+    <string name="vault_setting_body">احفظ الصور والفيديوهات بشكل خاص خلف قفل النمط.</string>
+    <string name="vault_open">فتح الخزنة الخاصة</string>
+    <string name="vault_pattern_required">يلزم إدخال النمط للوصول إلى ملفاتك الخاصة.</string>
+    <string name="vault_create_pattern">إنشاء نمط</string>
+    <string name="vault_confirm_pattern">تأكيد النمط</string>
+    <string name="vault_enter_pattern">أدخل النمط</string>
+    <string name="vault_pattern_hint">اضغط على أربع نقاط مختلفة على الأقل بالترتيب.</string>
+    <string name="vault_pattern_count">عدد النقاط المحددة: %1$d</string>
+    <string name="vault_added">تم النقل إلى الخزنة الخاصة</string>
+    <string name="vault_move_failed">تعذر نقل الملف إلى الخزنة الخاصة.</string>
+    <string name="vault_empty">الخزنة الخاصة فارغة.</string>
+    <string name="vault_private_storage">محفوظ في مساحة التطبيق الخاصة</string>
+
+    <string name="vault_enable_in_settings">فعّل الخزنة الخاصة وأنشئ نمطاً من الإعدادات أولاً.</string>
 </resources>

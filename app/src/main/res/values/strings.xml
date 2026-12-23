@@ -336,4 +336,19 @@
     <string name="default_app_empty">Add a file of this type to your phone first.</string>
     <string name="default_app_failed">Could not open the system screen</string>
     <string name="default_app_close">Close</string>
+    <string name="private_vault">Private Vault</string>
+    <string name="vault_setting_body">Store selected photos and videos privately behind a pattern lock.</string>
+    <string name="vault_open">Open Private Vault</string>
+    <string name="vault_pattern_required">A pattern is required to access your private files.</string>
+    <string name="vault_create_pattern">Create pattern</string>
+    <string name="vault_confirm_pattern">Confirm pattern</string>
+    <string name="vault_enter_pattern">Enter pattern</string>
+    <string name="vault_pattern_hint">Tap at least four different dots in order.</string>
+    <string name="vault_pattern_count">Selected dots: %1$d</string>
+    <string name="vault_added">Moved to Private Vault</string>
+    <string name="vault_move_failed">Could not move this file to Private Vault.</string>
+    <string name="vault_empty">Your Private Vault is empty.</string>
+    <string name="vault_private_storage">Stored in private app storage</string>
+
+    <string name="vault_enable_in_settings">Enable Private Vault and create a pattern in Settings first.</string>
 </resources>
