@@ -63,7 +63,6 @@ import com.album.app.R
 import com.album.app.data.FileOps
 import com.album.app.data.Media
 import com.album.app.data.MediaActions
-import com.album.app.data.PrivateVaultStore
 import com.album.app.util.FullKey
 import com.album.app.util.ImageVersion
 import com.album.app.util.ThumbKey
@@ -230,20 +229,6 @@ fun ViewerScreen(
                             launchSender(MediaActions.favorite(ctx, listOf(cur), !cur.isFavorite))
                         }
                         BarButton(Icons.Outlined.Edit, R.string.edit) { onEdit(cur) }
-                        // Move the current media into the app-private vault; the existing Hide action remains unchanged.
-                        BarButton(Icons.Outlined.Shield, R.string.private_vault) {
-                            val vault = PrivateVaultStore(ctx)
-                            if (!vault.isEnabled() || !vault.hasPattern()) {
-                                Toast.makeText(ctx, R.string.vault_enable_in_settings, Toast.LENGTH_LONG).show()
-                            } else {
-                                val id = cur.id
-                                val ok = vault.add(cur)
-                                if (ok) {
-                                    removeAndAdvance(id) { vm.refresh() }
-                                    Toast.makeText(ctx, R.string.vault_added, Toast.LENGTH_SHORT).show()
-                                } else Toast.makeText(ctx, R.string.vault_move_failed, Toast.LENGTH_LONG).show()
-                            }
-                        }
                         // hide from the gallery: the next picture appears (it is hidden once the glide is over, so nothing jumps)
                         BarButton(Icons.Outlined.VisibilityOff, R.string.hide) {
                             val id = cur.id
