@@ -90,6 +90,8 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit) {
                         trailingContent = { Switch(tipsOn, { tipsOn = it; Tips.setEnabled(ctx, it) }) },
                         modifier = Modifier.clickable { tipsOn = !tipsOn; Tips.setEnabled(ctx, tipsOn) },
                     )
+                    // Make Album the default viewer
+                    DefaultAppItem(vm)
                     // Hidden pictures, videos and folders
                     ListItem(
                         leadingContent = { Icon(Icons.Outlined.VisibilityOff, null, tint = MaterialTheme.colorScheme.primary) },

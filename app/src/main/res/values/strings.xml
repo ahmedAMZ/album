@@ -324,4 +324,16 @@
     <string name="tip_sort_body">• Group by day, month or year\n• Sort by date or by folder\n• Group by place, then pick one place to see only its pictures</string>
     <string name="tip_trash_title">The Trash</string>
     <string name="tip_trash_body">• Open a picture to restore it or delete it for good\n• Long-press to select several at once\n• The empty button deletes everything\n• Items are deleted automatically after 30 days</string>
+    <string name="default_app_title">Default app</string>
+    <string name="default_app_body">Open photos and videos with Album</string>
+    <string name="default_app_how">Tap a type, pick Album, then choose “Always”.</string>
+    <string name="default_app_images">Photos</string>
+    <string name="default_app_videos">Videos</string>
+    <string name="default_app_is_album">Album is the default ✓</string>
+    <string name="default_app_other">Another app is the default — tap to clear it</string>
+    <string name="default_app_choose">Tap to choose Album</string>
+    <string name="default_app_clear">Open “Open by default”, clear the defaults, then come back and tap again.</string>
+    <string name="default_app_empty">Add a file of this type to your phone first.</string>
+    <string name="default_app_failed">Could not open the system screen</string>
+    <string name="default_app_close">Close</string>
 </resources>

@@ -115,13 +115,11 @@ fun VideoPlayerScreen(
     var locked by remember { mutableStateOf(false) }
     var landscape by remember { mutableStateOf(false) }
     var hud by remember { mutableStateOf<Hud?>(null) }
-    // Press-and-hold changes the speed one step at a time (right half = faster, left half = slower) and the new speed STAYS
-    // until it is changed again or the video is left. These drive the little effect that shows each change.
+    // Press-and-hold changes the speed one step at a time (right half = faster, left half = slower) only WHILE the finger is
+    // down; lifting it brings back the speed that was playing before. These drive the little effect that shows each change.
     var fxVisible by remember { mutableStateOf(false) }
     var fxDir by remember { mutableIntStateOf(1) }
     var fxRate by remember { mutableFloatStateOf(1f) }
-    var fxHold by remember { mutableStateOf(false) }
-    var fxTick by remember { mutableIntStateOf(0) }
     var zoom by remember { mutableFloatStateOf(1f) }                // two-finger zoom of the picture
     var pan by remember { mutableStateOf(Offset.Zero) }
     val playerNow by rememberUpdatedState(player)
@@ -131,13 +129,7 @@ fun VideoPlayerScreen(
         val next = if (dir > 0) (SpeedLadder.firstOrNull { it > cur + 0.01f } ?: SpeedLadder.last())
         else (SpeedLadder.lastOrNull { it < cur - 0.01f } ?: SpeedLadder.first())
         p.setPlaybackSpeed(next)
-        fxDir = dir; fxRate = next; fxTick++
-    }
-    LaunchedEffect(fxTick, fxHold) {
-        if (fxTick > 0) {
-            fxVisible = true
-            if (!fxHold) { delay(1200); fxVisible = false }     // stays while the finger is down, then fades out
-        }
+        fxDir = dir; fxRate = next; fxVisible = true
     }
     var speedMenu by remember { mutableStateOf(false) }
     var scrub by remember { mutableStateOf<Float?>(null) }
@@ -207,6 +199,9 @@ fun VideoPlayerScreen(
     BackHandler { if (!locked) onClose() }
 
     val controlsNow by rememberUpdatedState(controls)
+    // A single tap shows the controls only after the double-tap window has passed, so seeking with a double tap never flashes them.
+    var pendingShow by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val doubleTapWindow = androidx.compose.ui.platform.LocalViewConfiguration.current.doubleTapTimeoutMillis
     // in landscape the screen is short: the tool pill sits higher and the progress bar lower so neither touches the play buttons
     val landscapeScreen = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
@@ -242,8 +237,12 @@ fun VideoPlayerScreen(
         Modifier.fillMaxSize()   // transparent: the viewer's thumbnail shows until the first video frame
             .instantTap(
                 locked,
-                onTap = { onControls(!controlsNow) },          // at once: no wait for a possible double tap
-                onSecondTap = { onControls(false) },            // seeking: keep the screen clear
+                onTap = {
+                    pendingShow?.cancel()
+                    if (controlsNow) onControls(false)          // hiding is still immediate
+                    else pendingShow = scope.launch { delay(doubleTapWindow + 20); onControls(true) }
+                },
+                onSecondTap = { pendingShow?.cancel(); onControls(false) },     // seeking: keep the screen clear
                 onDoubleTap = { o, sz ->
                     if (!locked) {
                         val back = o.x < sz.width / 2
@@ -290,7 +289,7 @@ fun VideoPlayerScreen(
                 )
             }
             // press and hold: the RIGHT half speeds the video up one step, the LEFT half slows it down one step (holding on keeps
-            // stepping). The speed stays as it is when the finger lifts, and is back to normal when the video is left.
+            // stepping). Lifting the finger puts the speed back to what it was before the press (normally 1x).
             .pointerInput(locked) {
                 if (locked) return@pointerInput
                 awaitEachGesture {
@@ -309,7 +308,7 @@ fun VideoPlayerScreen(
                     if (released != null) return@awaitEachGesture
                     val dir = if (down.position.x >= size.width / 2f) 1 else -1
                     view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                    fxHold = true
+                    val before = playerNow.playbackParameters.speed
                     try {
                         speedStep(dir)
                         while (true) {
@@ -321,7 +320,9 @@ fun VideoPlayerScreen(
                             speedStep(dir)               // still holding: next step
                         }
                     } finally {
-                        fxHold = false
+                        // also runs when the gesture is cancelled, so the video can never stay at the held speed
+                        playerNow.setPlaybackSpeed(before)
+                        fxVisible = false
                     }
                 }
             }

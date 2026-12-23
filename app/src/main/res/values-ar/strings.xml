@@ -324,4 +324,16 @@
     <string name="tip_sort_body">• التجميع حسب اليوم أو الشهر أو السنة\n• الترتيب حسب التاريخ أو المجلد\n• التجميع حسب المكان، ثم اختيار مكان واحد لعرض صوره فقط</string>
     <string name="tip_trash_title">سلة المحذوفات</string>
     <string name="tip_trash_body">• افتح صورة لاستعادتها أو حذفها نهائياً\n• اضغط مطولاً لتحديد عدة عناصر\n• زر التفريغ يحذف كل شيء\n• تُحذف العناصر تلقائياً بعد 30 يوماً</string>
+    <string name="default_app_title">التطبيق الأساسي</string>
+    <string name="default_app_body">افتح الصور والفيديوهات باستخدام Album</string>
+    <string name="default_app_how">اضغط على النوع، واختر Album، ثم «دائماً».</string>
+    <string name="default_app_images">الصور</string>
+    <string name="default_app_videos">الفيديوهات</string>
+    <string name="default_app_is_album">‏Album هو التطبيق الأساسي ✓</string>
+    <string name="default_app_other">تطبيق آخر هو الأساسي، اضغط لإلغائه</string>
+    <string name="default_app_choose">اضغط لاختيار Album</string>
+    <string name="default_app_clear">افتح «الفتح تلقائياً» وامسح الإعدادات الافتراضية، ثم ارجع واضغط مرة أخرى.</string>
+    <string name="default_app_empty">أضف ملفاً من هذا النوع إلى هاتفك أولاً.</string>
+    <string name="default_app_failed">تعذر فتح شاشة النظام</string>
+    <string name="default_app_close">إغلاق</string>
 </resources>
