@@ -7,6 +7,8 @@ import coil.imageLoader
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -84,10 +86,10 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     val navVisible = st.barsVisible || selecting
     val folder = st.openFolder
     val page = st.pager.currentPage
-    val inTrash = folder?.trash == true
+    val inTrash = st.showTrash
 
-    // The trash is loaded the first time the Folders tab (which shows its count) is opened.
-    LaunchedEffect(page) { if (page == 2) vm.ensureTrash() }
+    // The trash is loaded the first time its page is opened.
+    LaunchedEffect(st.showTrash) { if (st.showTrash) vm.ensureTrash() }
 
     val topInset = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
@@ -158,9 +160,9 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     val videoCount = remember(media) { media.count { it.isVideo } }
 
     // True once the big page title has scrolled out of view -> show a compact title in the top bar.
-    val scrolled by remember(page, folder) {
+    val scrolled by remember(page, folder, st.showTrash) {
         derivedStateOf {
-            val s: LazyGridState = when (page) {
+            val s: LazyGridState = if (st.showTrash) st.trashGrid else when (page) {
                 0 -> st.allGrid
                 1 -> st.videoGrid
                 2 -> if (folder == null) st.folderList else st.folderGrid
@@ -180,9 +182,10 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
         }
     }
 
-    BackHandler(enabled = selecting || folder != null || page != 0) {
+    BackHandler(enabled = selecting || st.showTrash || folder != null || page != 0) {
         when {
             selecting -> { vm.clearSelection(); vm.clearFolders() }
+            st.showTrash -> st.showTrash = false
             folder != null -> st.openFolder = null
             else -> scope.launch { st.pager.animateScrollToPage(0) }
         }
@@ -204,7 +207,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
             state = st.pager,
             modifier = Modifier.fillMaxSize(),
             beyondViewportPageCount = 1,
-            userScrollEnabled = !selecting && folder == null,
+            userScrollEnabled = !selecting && folder == null && !st.showTrash,
         ) { p ->
             when (p) {
                 0 -> GridPage(
@@ -230,14 +233,11 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                         onColumnsChange = { FolderPrefs.setCols(ctx, it) },
                     )
                 } else {
-                    val list = remember(media, trash, folder) {
-                        if (folder.trash) trash else media.filter { it.bucketId == folder.id }
-                    }
+                    val list = remember(media, folder) { media.filter { it.bucketId == folder.id } }
                     val entries = remember(list, settings.group, settings.sort) { buildEntries(list, settings.group, settings.sort) }
                     GridPage(
-                        vm, entries, loaded, st.folderGrid, "folder", settings, selected, gridPadding, folder.trash,
-                        if (folder.trash) stringResource(R.string.trash) else folder.name,
-                        if (folder.trash) stringResource(R.string.trash_subtitle, list.size) else stringResource(R.string.items_count, list.size),
+                        vm, entries, loaded, st.folderGrid, "folder", settings, selected, gridPadding, false,
+                        folder.name, stringResource(R.string.items_count, list.size),
                         stringResource(R.string.empty_library), onItemClick,
                     )
                 }
@@ -250,6 +250,18 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
             }
         }
 
+        // ---- The Trash: a page of its own, completely separate from the Folders tab ----
+        AnimatedVisibility(visible = st.showTrash, enter = fadeIn(tween(180)), exit = fadeOut(tween(140))) {
+            val trashEntries = remember(trash, settings.group, settings.sort) { buildEntries(trash, settings.group, settings.sort) }
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                GridPage(
+                    vm, trashEntries, loaded, st.trashGrid, "trash", settings, selected, gridPadding, true,
+                    stringResource(R.string.trash), stringResource(R.string.trash_subtitle, trash.size),
+                    stringResource(R.string.empty_library), onItemClick,
+                )
+            }
+        }
+
         // ---- Normal top bar: back button, compact title once scrolled, and a clearly visible Sort button ----
         // Hides while scrolling down, comes back when scrolling up.
         AnimatedVisibility(
@@ -257,25 +269,25 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
             modifier = Modifier.align(Alignment.TopStart),
             enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut(),
         ) {
-            val showSort = page != 2 || (folder != null && !folder.trash)
+            val showSort = !st.showTrash && (page != 2 || folder != null)
             TopBar(
                 scrolled = scrolled, topInset = topInset,
-                onBack = if (page == 2 && folder != null) ({ st.openFolder = null }) else null,
+                onBack = if (st.showTrash) ({ st.showTrash = false }) else if (page == 2 && folder != null) ({ st.openFolder = null }) else null,
                 onSort = if (showSort) ({ st.showDisplay = true }) else null,
                 onSettings = { st.showSettings = true },
-                onViewMode = if (page == 2 && folder == null) ({ FolderPrefs.setList(ctx, !FolderPrefs.list) }) else null,
-                onTrash = if (inTrash && page == 2) null else ({
+                onViewMode = if (!st.showTrash && page == 2 && folder == null) ({ FolderPrefs.setList(ctx, !FolderPrefs.list) }) else null,
+                onTrash = if (st.showTrash) null else ({
                     vm.ensureTrash()
-                    st.openFolder = FolderKey(-1, "", true)
-                    if (page != 2) scope.launch { st.pager.animateScrollToPage(2) }
+                    st.showTrash = true
                 }),
             )
         }
 
         // ---- Empty bin: stays on screen the whole time the trash is open (it does not hide with the top bar) ----
+        val pillEnd by animateDpAsState(if (st.barsVisible) 64.dp else 12.dp, label = "pillEnd")
         AnimatedVisibility(
-            visible = inTrash && page == 2 && trash.isNotEmpty() && !selecting,
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = topInset + 6.dp, end = 12.dp),
+            visible = inTrash && trash.isNotEmpty() && !selecting,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = topInset + 6.dp, end = pillEnd),
             enter = fadeIn() + scaleIn(initialScale = 0.85f), exit = fadeOut() + scaleOut(targetScale = 0.85f),
         ) {
             Surface(
@@ -592,14 +604,14 @@ private fun TopBar(scrolled: Boolean, topInset: Dp, onBack: (() -> Unit)?, onSor
                 stringResource(if (FolderPrefs.list) R.string.view_grid else R.string.view_list), onViewMode,
             )
         }
-        // recycle bin: its own red button
+        // recycle bin: soft red, with the same "delete forever" icon as the Empty bin button inside the trash
         if (onTrash != null) {
             Surface(
                 onClick = onTrash, shape = CircleShape,
-                color = Color(0xFFD32F2F), contentColor = Color.White,
+                color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer,
                 shadowElevation = 2.dp, modifier = Modifier.size(44.dp),
             ) {
-                Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Delete, stringResource(R.string.trash)) }
+                Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.DeleteForever, stringResource(R.string.trash), Modifier.size(22.dp)) }
             }
         }
         // settings: its own button, separate from the sort / display options

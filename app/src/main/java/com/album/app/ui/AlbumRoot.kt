@@ -46,11 +46,13 @@ class MainState(
     val favGrid: LazyGridState,
     val folderGrid: LazyGridState,
     val folderList: LazyGridState,
+    val trashGrid: LazyGridState,
 ) {
     var openFolder by mutableStateOf<FolderKey?>(null)
     var barsVisible by mutableStateOf(true)
     var showDisplay by mutableStateOf(false)
     var showSettings by mutableStateOf(false)
+    var showTrash by mutableStateOf(false)      // the Trash is its own page, not a folder of the Folders tab
 }
 
 /** Opening / closing time of the viewer. */
@@ -96,6 +98,7 @@ fun AlbumRoot(vm: MainViewModel) {
         favGrid = rememberLazyGridState(),
         folderGrid = rememberLazyGridState(),
         folderList = rememberLazyGridState(),
+        trashGrid = rememberLazyGridState(),
     ).let { fresh -> remember { fresh } }
 
     val scope = rememberCoroutineScope()
