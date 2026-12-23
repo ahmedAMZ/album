@@ -422,21 +422,21 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                 ) {
                     Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         val vaultStore = remember { PrivateVaultStore(ctx) }
-                        if (vaultStore.isEnabled() && vaultStore.hasPattern()) {
-                            IconButton(onClick = {
-                                val vaultItems = if (selectingFolders) byId.values.filter { it.bucketId in selFolders } else selItems
-                                var ok = 0
-                                vaultItems.forEach { if (vaultStore.add(it)) ok++ }
-                                Toast.makeText(ctx, ctx.getString(if (ok > 0) R.string.vault_added else R.string.vault_move_failed), Toast.LENGTH_LONG).show()
-                                vm.clearSelection(); vm.clearFolders(); vm.refresh()
-                            }, enabled = if (selectingFolders) byId.values.any { it.bucketId in selFolders } else selItems.isNotEmpty()) {
-                                Icon(Icons.Outlined.Shield, stringResource(R.string.private_vault))
-                            }
-                        }
                         if (selectingFolders) {
                             IconButton({ startTransfer(false, folders = true) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_to)) }
                             IconButton({ startTransfer(true, folders = true) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
                             IconButton({ renamingFolder = true }, enabled = selFolders.size == 1) { Icon(Icons.Outlined.DriveFileRenameOutline, stringResource(R.string.rename)) }
+                            if (vaultStore.isEnabled() && vaultStore.hasPattern()) {
+                                IconButton(onClick = {
+                                    val vaultItems = if (selectingFolders) byId.values.filter { it.bucketId in selFolders } else selItems
+                                    var ok = 0
+                                    vaultItems.forEach { if (vaultStore.add(it)) ok++ }
+                                    Toast.makeText(ctx, ctx.getString(if (ok > 0) R.string.vault_added else R.string.vault_move_failed), Toast.LENGTH_LONG).show()
+                                    vm.clearSelection(); vm.clearFolders(); vm.refresh()
+                                }, enabled = if (selectingFolders) byId.values.any { it.bucketId in selFolders } else selItems.isNotEmpty()) {
+                                    Icon(Icons.Outlined.Shield, stringResource(R.string.private_vault))
+                                }
+                            }
                             IconButton({ vm.hideSelectedFolders() }) { Icon(Icons.Outlined.VisibilityOff, stringResource(R.string.hide)) }
                             IconButton({ deleteFolders = true }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
                         } else {
@@ -454,6 +454,17 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                                 ).padding(12.dp),
                                 tint = if (hasImages) LocalContentColor.current else LocalContentColor.current.copy(alpha = 0.38f),
                             )
+                            if (vaultStore.isEnabled() && vaultStore.hasPattern()) {
+                                IconButton(onClick = {
+                                    val vaultItems = if (selectingFolders) byId.values.filter { it.bucketId in selFolders } else selItems
+                                    var ok = 0
+                                    vaultItems.forEach { if (vaultStore.add(it)) ok++ }
+                                    Toast.makeText(ctx, ctx.getString(if (ok > 0) R.string.vault_added else R.string.vault_move_failed), Toast.LENGTH_LONG).show()
+                                    vm.clearSelection(); vm.clearFolders(); vm.refresh()
+                                }, enabled = if (selectingFolders) byId.values.any { it.bucketId in selFolders } else selItems.isNotEmpty()) {
+                                    Icon(Icons.Outlined.Shield, stringResource(R.string.private_vault))
+                                }
+                            }
                             IconButton({ vm.hideSelected() }) { Icon(Icons.Outlined.VisibilityOff, stringResource(R.string.hide)) }
                             Icon(
                                 Icons.Outlined.Delete,

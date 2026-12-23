@@ -361,7 +361,7 @@
     <string name="vault_reset_verified">Current pattern verified. Create your new pattern.</string>
     <string name="vault_pattern_too_short">Pattern too short. Connect at least four dots.</string>
     <string name="vault_security_warning">Security notice: files in this vault are NOT encrypted.</string>
-    <string name="vault_restore_warning">The vault stores files in the app's private storage and hides them from the gallery; the pattern is an access lock, not file encryption. Restoring copies the file back to its original folder (or adds “restored_” if a file with that name already exists). Clearing app data or uninstalling the app can permanently delete vault files. Back up important files separately.</string>
+    <string name="vault_restore_warning">The vault stores files in the app\'s private storage and hides them from the gallery; the pattern is an access lock, not file encryption. Restoring copies the file back to its original folder (or adds “restored_” if a file with that name already exists). Clearing app data or uninstalling the app can permanently delete vault files. Back up important files separately.</string>
     <string name="vault_restore_success">File restored successfully.</string>
     <string name="vault_restore_failed">Could not restore this file. Check available storage and permissions.</string>
 
