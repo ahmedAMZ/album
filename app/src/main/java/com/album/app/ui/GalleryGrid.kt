@@ -59,7 +59,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import coil.imageLoader
 import coil.request.ImageRequest
 import com.album.app.data.Media
 import com.album.app.util.ImageVersion
@@ -74,10 +73,6 @@ import kotlinx.coroutines.launch
 private class PinchJobs { var settle: Job? = null; var fade: Job? = null }
 
 const val PINCH_ANIM_MS = 320
-
-/** Scroll speed (rows per second) above which thumbnails are not requested, and below which they are again. */
-private const val FAST_ON_ROWS = 4.5f
-private const val FAST_OFF_ROWS = 2.5f
 
 /** How long the thumbnails glide to their new places after the grid re-flows to another column count. */
 internal const val SETTLE_MS = 240
@@ -169,11 +164,7 @@ fun Thumb(m: Media, px: Int, modifier: Modifier = Modifier, scale: ContentScale 
         ImageRequest.Builder(ctx).data(ThumbKey(m.uri, px, v, m.id, m.size, m.modified)).size(px).crossfade(false)
             .apply { if (ph != null) placeholderMemoryCacheKey(ph) }.build()
     }
-    // While the grid races past, a cell that is not in memory stays empty (the cell's own background shows) and
-    // nothing is requested; it fills in as soon as the grid slows down (PerfGate.fast is read here, so it recomposes).
-    val skip = com.album.app.util.PerfGate.fast &&
-        ctx.imageLoader.memoryCache?.get(coil.memory.MemoryCache.Key(com.album.app.util.thumbCacheKey(m.uri, px, v))) == null
-    if (skip) Spacer(modifier) else AsyncImage(model = req, contentDescription = null, modifier = modifier, contentScale = scale)
+    AsyncImage(model = req, contentDescription = null, modifier = modifier, contentScale = scale)
 }
 
 internal fun Modifier.pinchToZoom(onStart: (Offset) -> Unit, onZoom: (Float) -> Unit, onEnd: () -> Unit): Modifier = pointerInput(Unit) {
@@ -318,41 +309,7 @@ fun GalleryGrid(
     val selecting = selected.isNotEmpty()
     // tells the background jobs (see PerfGate) when the grid is moving
     LaunchedEffect(state) { snapshotFlow { state.isScrollInProgress }.collect { com.album.app.util.PerfGate.scrolling.value = it } }
-    DisposableEffect(Unit) { onDispose { com.album.app.util.PerfGate.scrolling.value = false; com.album.app.util.PerfGate.fast = false } }
-    // Speed of the scrolling (rows per second) from how far the first visible row moves between frames. Above FAST_ON the
-    // grid is "racing" ([PerfGate.fast]); it is calm again below FAST_OFF, when it stops, or when nothing moves any more.
-    val colsForSpeed = columns.coerceAtLeast(1)
-    LaunchedEffect(state) {
-        var lastPos = 0f
-        var lastT = 0L
-        var speed = 0f
-        var racing = false
-        fun calm() { speed = 0f; lastT = 0L; if (racing) { racing = false; com.album.app.util.PerfGate.fast = false } }
-        kotlinx.coroutines.coroutineScope {
-            launch {                                   // a jump (quick-scroll handle) ends without a "stopped" event
-                while (true) {
-                    kotlinx.coroutines.delay(100)
-                    if (racing && android.os.SystemClock.uptimeMillis() - lastT > 150L) calm()
-                }
-            }
-            snapshotFlow { Triple(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, state.isScrollInProgress) }
-                .collect { (i, o, active) ->
-                    if (!active && !racing) { lastT = 0L; return@collect }
-                    val now = android.os.SystemClock.uptimeMillis()
-                    val cell = (state.layoutInfo.visibleItemsInfo.firstOrNull()?.size?.height ?: 300).coerceAtLeast(1)
-                    val pos = i.toFloat() / colsForSpeed * cell + o
-                    if (lastT != 0L && now > lastT) {
-                        val rowsPerSec = kotlin.math.abs(pos - lastPos) / (now - lastT) * 1000f / cell
-                        speed = speed * 0.6f + rowsPerSec * 0.4f
-                        val f = if (racing) speed > FAST_OFF_ROWS else speed > FAST_ON_ROWS
-                        if (f != racing) { racing = f; com.album.app.util.PerfGate.fast = f }
-                    }
-                    lastPos = pos
-                    lastT = now
-                    if (!active) calm()
-                }
-        }
-    }
+    DisposableEffect(Unit) { onDispose { com.album.app.util.PerfGate.scrolling.value = false } }
     val haptic = LocalHapticFeedback.current
     val currentSelected by rememberUpdatedState(selected)
     // 1-based position of every selected item in selection order: shown as a number instead of a tick.

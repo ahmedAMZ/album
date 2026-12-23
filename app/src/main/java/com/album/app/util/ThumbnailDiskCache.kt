@@ -37,24 +37,11 @@ object ThumbnailDiskCache {
         return f.isFile && f.length() > 0L
     }
 
-    /**
-     * Decodes the stored thumbnail. [sample] = 2 gives half the size straight from the JPEG decoder (the 128 px tier is
-     * cut from the stored 256 px file this way: no extra scaled copy). The result lives in GPU memory when possible:
-     * half the Java heap use, less garbage collection and no upload to the GPU at draw time.
-     */
-    fun read(ctx: Context, id: Long, size: Long, modified: Long, px: Int, v: Int = 0, sample: Int = 1): Bitmap? {
+    fun read(ctx: Context, id: Long, size: Long, modified: Long, px: Int, v: Int = 0): Bitmap? {
         val f = fileFor(ctx, id, size, modified, px, v)
         if (!f.isFile || f.length() <= 0L) return null
-        return try {
-            val hw = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.HARDWARE }
-            BitmapFactory.decodeFile(f.absolutePath, hw)
-                ?: BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
-                ?: run { f.delete(); null }
-        } catch (_: Throwable) {
-            try {
-                BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
-            } catch (_: Throwable) { f.delete(); null }
-        }
+        return try { BitmapFactory.decodeFile(f.absolutePath) ?: run { f.delete(); null } }
+        catch (_: Throwable) { f.delete(); null }
     }
 
     fun write(ctx: Context, id: Long, size: Long, modified: Long, px: Int, v: Int = 0, bitmap: Bitmap) {

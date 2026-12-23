@@ -55,7 +55,7 @@ object TierState {
 }
 
 /** Sizes the grid thumbnails are made in. */
-val THUMB_TIERS = intArrayOf(512, 384, 256, 128)
+val THUMB_TIERS = intArrayOf(512, 384, 256, 192, 144)
 
 /**
  * Thumbnail size for a grid cell that is [cellPx] pixels wide: with 2 or 3 columns a 256 px thumbnail was upscaled and
@@ -64,12 +64,25 @@ val THUMB_TIERS = intArrayOf(512, 384, 256, 128)
 fun thumbTierFor(cellPx: Int): Int = when {
     cellPx > 400 -> 512
     cellPx > 290 -> 384
-    cellPx > 165 -> 256      // up to 6 columns
-    else -> 128              // 7-8 columns: tiny cells; cut from the 256 px file by the JPEG decoder itself (sample size 2)
+    cellPx > 200 -> 256
+    cellPx > 150 -> 192      // 6-7 columns: a smaller bitmap = less memory, faster decode and GPU upload while scrolling
+    else -> 144              // 8 columns
 }
 
-/** Every size is made from (or is) the stored 256 px file, so the disk cache and the background pre-builder stay unchanged. */
+/** Smaller tiers are cut from the 256 px thumbnail, so the disk cache and the background pre-builder stay unchanged. */
 private const val BASE_PX = 256
+
+private fun fitTo(b: Bitmap, target: Int): Bitmap {
+    val longSide = maxOf(b.width, b.height)
+    if (target >= longSide) return b
+    return try {
+        val f = target.toFloat() / longSide
+        val w = (b.width * f).toInt().coerceAtLeast(1)
+        val h = (b.height * f).toInt().coerceAtLeast(1)
+        val src = if (b.config == Bitmap.Config.HARDWARE) (b.copy(Bitmap.Config.ARGB_8888, false) ?: return b) else b
+        Bitmap.createScaledBitmap(src, w, h, true)
+    } catch (_: Throwable) { b }
+}
 
 /** Memory-cache key of the biggest thumbnail of [uri] that is in memory now (any size), else the 256 px key. */
 fun bestThumbKey(ctx: Context, uri: Uri, v: Int): String {
@@ -166,11 +179,10 @@ class ThumbFetcher(private val ctx: Context, private val data: ThumbKey) : Fetch
     override suspend fun fetch(): FetchResult {
         // Requests that were scrolled away while waiting for a free slot are dropped, not produced for nothing.
         val base = maxOf(data.px, BASE_PX)
-        val sample = if (data.px < base) base / data.px else 1       // 128 px = the 256 px file decoded at half size
         val bmp = thumbGate.withPermit { cancellableIO { signal ->
             // Read the already corrected thumbnail from persistent storage first.
             val disk = data.id != 0L
-            val full = (if (disk) ThumbnailDiskCache.read(ctx, data.id, data.size, data.modified, base, data.v, sample) else null) ?: run {
+            val full = (if (disk) ThumbnailDiskCache.read(ctx, data.id, data.size, data.modified, base, data.v) else null) ?: run {
                 val own = when {
                     ExifUtil.peekMirror(ctx, data.uri, data.size) == true -> ExifUtil.decodeDisplay(ctx, data.uri, base)
                     isFlippedImage() -> ExifUtil.decodeOriented(ctx, data.uri, base)
@@ -181,7 +193,7 @@ class ThumbFetcher(private val ctx: Context, private val data: ThumbKey) : Fetch
                 if (disk) PerfGate.background { ThumbnailDiskCache.write(ctx, data.id, data.size, data.modified, base, data.v, decoded) }
                 decoded
             }
-            full      // first time (no file yet) the 256 px picture is used as it is: the GPU scales it, no extra copy is made
+            if (data.px < base) fitTo(full, data.px) else full
         } }
         // Background: decide right away (once per picture, remembered) how this picture must be oriented, so opening it
         // later needs no work at all. Runs after the thumbnail is on its way, never in front of it.

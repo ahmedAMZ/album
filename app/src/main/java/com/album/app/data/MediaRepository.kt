@@ -139,7 +139,7 @@ class MediaRepository(private val ctx: Context) {
      * are new. The refined list is returned only when something was really read; null means "nothing changed",
      * so the caller does not publish (and re-sort everything) a second time for nothing.
      */
-    suspend fun loadProgressive(trashed: Boolean, onFast: suspend (List<Media>) -> Unit): List<Media>? = withContext(Dispatchers.IO) {
+    suspend fun loadProgressive(trashed: Boolean, onFast: (List<Media>) -> Unit): List<Media>? = withContext(Dispatchers.IO) {
         val raws = query(trashed)
         onFast(build(raws))
         if (deepRead(raws)) build(raws) else null
