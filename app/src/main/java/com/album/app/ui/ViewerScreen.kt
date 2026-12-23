@@ -224,7 +224,7 @@ fun ViewerScreen(
                         BarButton(Icons.Outlined.DeleteForever, R.string.delete_forever) { launchRemoving(MediaActions.deleteForever(ctx, listOf(cur))) }
                     } else {
                         BarButton(Icons.Outlined.Share, R.string.share) { MediaActions.share(ctx, listOf(cur)) }
-                        BarButton(if (cur.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, R.string.favorite) {
+                        BarButton(if (cur.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, R.string.favorite, tint = if (cur.isFavorite) Color(0xFFFF1744) else Color.Unspecified) {
                             launchSender(MediaActions.favorite(ctx, listOf(cur), !cur.isFavorite))
                         }
                         BarButton(Icons.Outlined.Edit, R.string.edit) { onEdit(cur) }
@@ -406,8 +406,8 @@ private fun DeleteButton(onTap: () -> Unit, onHold: () -> Unit) {
 }
 
 @Composable
-private fun BarButton(icon: ImageVector, label: Int, onClick: () -> Unit) {
-    IconButton(onClick) { Icon(icon, stringResource(label)) }
+private fun BarButton(icon: ImageVector, label: Int, tint: Color = Color.Unspecified, onClick: () -> Unit) {
+    IconButton(onClick) { Icon(icon, stringResource(label), tint = tint) }
 }
 
 @Composable

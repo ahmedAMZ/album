@@ -761,7 +761,7 @@ private fun MediaCell(
             }
         }
         if (m.isFavorite) {
-            Icon(Icons.Filled.Favorite, null, Modifier.align(Alignment.BottomEnd).padding(6.dp).size(14.dp), tint = Color.White)
+            Icon(Icons.Filled.Favorite, null, Modifier.align(Alignment.BottomEnd).padding(6.dp).size(14.dp), tint = Color(0xFFFF1744))
         }
         if (selecting) {
             if (selected) {
