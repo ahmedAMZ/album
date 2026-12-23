@@ -69,54 +69,69 @@ object UpdateChecker {
         }
     }
 
-    /** The newest release when it is newer than the installed app, otherwise null (also null when offline). */
-    suspend fun check(ctx: Context): UpdateInfo? = withContext(Dispatchers.IO) {
+    sealed interface CheckResult {
+        data class Newer(val info: UpdateInfo) : CheckResult
+        object UpToDate : CheckResult
+        object Failed : CheckResult              // offline, GitHub unreachable, ...
+        object NotConfigured : CheckResult       // built without a GitHub repository (local build)
+    }
+
+    /** Manual check ("Check for updates" in the settings): tells the user exactly what happened. */
+    suspend fun checkNow(ctx: Context): CheckResult = withContext(Dispatchers.IO) {
         val repo = BuildConfig.UPDATE_REPO
-        if (repo.isBlank()) return@withContext null
+        if (repo.isBlank()) return@withContext CheckResult.NotConfigured
         try {
-            val installed = installedCode(ctx)
-            val releases = JSONArray(httpGet("https://api.github.com/repos/$repo/releases?per_page=8"))
-            var best: UpdateInfo? = null
-            for (i in 0 until releases.length()) {
-                val rel = releases.getJSONObject(i)
-                if (rel.optBoolean("draft")) continue
-                val assets = rel.optJSONArray("assets") ?: continue
-                var apk: JSONObject? = null
-                var meta: JSONObject? = null
-                for (j in 0 until assets.length()) {
-                    val a = assets.getJSONObject(j)
-                    val n = a.optString("name")
-                    if (n.endsWith(".apk")) apk = a else if (n == "update.json") meta = a
-                }
-                if (apk == null) continue
-                var code = -1L
-                var name = ""
-                val metaUrl = meta?.optString("browser_download_url").orEmpty()
-                if (metaUrl.isNotEmpty()) {
-                    runCatching {
-                        val m = JSONObject(httpGet(metaUrl))
-                        code = m.getLong("versionCode")
-                        name = m.optString("versionName")
-                    }
-                }
-                if (code < 0) {
-                    // releases made before update.json existed: "Album-1.0.57.apk" -> build number 57
-                    Regex("""Album-1\.0\.(\d+)\.apk""").matchEntire(apk.optString("name"))?.let {
-                        code = it.groupValues[1].toLong()
-                        name = "1.0.$code"
-                    }
-                }
-                if (code < 0) continue
-                if (best == null || code > best.versionCode) {
-                    val notes = if (rel.optBoolean("prerelease")) "" else rel.optString("body").trim().take(600)
-                    best = UpdateInfo(name.ifBlank { code.toString() }, code, apk.getString("browser_download_url"), apk.optLong("size"), notes)
+            val best = queryBest(repo)
+            prefs(ctx).edit().putLong("last_check", System.currentTimeMillis()).apply()
+            if (best != null && best.versionCode > installedCode(ctx)) CheckResult.Newer(best) else CheckResult.UpToDate
+        } catch (_: Throwable) {
+            CheckResult.Failed
+        }
+    }
+
+    /** The newest release when it is newer than the installed app, otherwise null (also null when offline). */
+    suspend fun check(ctx: Context): UpdateInfo? = (checkNow(ctx) as? CheckResult.Newer)?.info
+
+    /** The release with the highest versionCode, whether or not it is newer than the installed app. Throws when offline. */
+    private fun queryBest(repo: String): UpdateInfo? {
+        val releases = JSONArray(httpGet("https://api.github.com/repos/$repo/releases?per_page=8"))
+        var best: UpdateInfo? = null
+        for (i in 0 until releases.length()) {
+            val rel = releases.getJSONObject(i)
+            if (rel.optBoolean("draft")) continue
+            val assets = rel.optJSONArray("assets") ?: continue
+            var apk: JSONObject? = null
+            var meta: JSONObject? = null
+            for (j in 0 until assets.length()) {
+                val a = assets.getJSONObject(j)
+                val n = a.optString("name")
+                if (n.endsWith(".apk")) apk = a else if (n == "update.json") meta = a
+            }
+            if (apk == null) continue
+            var code = -1L
+            var name = ""
+            val metaUrl = meta?.optString("browser_download_url").orEmpty()
+            if (metaUrl.isNotEmpty()) {
+                runCatching {
+                    val m = JSONObject(httpGet(metaUrl))
+                    code = m.getLong("versionCode")
+                    name = m.optString("versionName")
                 }
             }
-            prefs(ctx).edit().putLong("last_check", System.currentTimeMillis()).apply()
-            best?.takeIf { it.versionCode > installed }
-        } catch (_: Throwable) {
-            null
+            if (code < 0) {
+                // releases made before update.json existed: "Album-1.0.57.apk" -> build number 57
+                Regex("""Album-1\.0\.(\d+)\.apk""").matchEntire(apk.optString("name"))?.let {
+                    code = it.groupValues[1].toLong()
+                    name = "1.0.$code"
+                }
+            }
+            if (code < 0) continue
+            if (best == null || code > best.versionCode) {
+                val notes = if (rel.optBoolean("prerelease")) "" else rel.optString("body").trim().take(600)
+                best = UpdateInfo(name.ifBlank { code.toString() }, code, apk.getString("browser_download_url"), apk.optLong("size"), notes)
+            }
         }
+        return best
     }
 
     /** Downloads the APK into the app's cache; [onProgress] gets (bytes so far, total bytes or -1). */

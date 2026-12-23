@@ -224,4 +224,86 @@
     <string name="vp_retry">إعادة المحاولة</string>
     <string name="vp_open_external">فتح بتطبيق آخر</string>
     <string name="video_heavy_mode">فيديو ثقيل: تم التبديل إلى فك التشفير بالبرنامج</string>
+    <string name="tip_label">نصيحة</string>
+    <string name="tip_got_it">فهمت</string>
+    <string name="tip_pinch_title">غيّر حجم الشبكة</string>
+    <string name="tip_pinch_body">اقرص بإصبعين للداخل أو للخارج لعرض صور أكثر أو أقل في الصف.</string>
+    <string name="tip_select_title">حدّد عدة صور دفعة واحدة</string>
+    <string name="tip_select_body">اضغط مطولاً على صورة، ثم مرّر إصبعك على باقي الصور لتحديدها كلها.</string>
+    <string name="tip_fastscroll_title">تنقّل بسرعة في مكتبتك</string>
+    <string name="tip_fastscroll_body">أثناء التمرير، اسحب المقبض على الجانب للتنقل السريع، وسيظهر لك التاريخ الذي تمر عليه.</string>
+    <string name="tip_sort_title">التجميع والترتيب</string>
+    <string name="tip_sort_body">من زر الترتيب يمكنك التجميع حسب اليوم أو الشهر أو السنة أو المكان، والتصفية حسب مكان التقاط الصورة.</string>
+    <string name="tip_folder_title">تحكّم في المجلدات كاملة</string>
+    <string name="tip_folder_body">اضغط مطولاً على مجلد لنقله أو نسخه أو إعادة تسميته أو حذفه من الشريط السفلي.</string>
+    <string name="tip_zoom_title">التكبير</string>
+    <string name="tip_zoom_body">انقر مرتين للتكبير والتصغير، أو اقرص بإصبعين للتحكم في المقدار.</string>
+    <string name="tip_rotate_title">التدوير بإصبعين</string>
+    <string name="tip_rotate_body">أدر الصورة بإصبعين، ويتم حفظ التدوير الجديد تلقائياً.</string>
+    <string name="tip_details_title">اعرض التفاصيل</string>
+    <string name="tip_details_body">اسحب الصورة لأعلى لعرض الكاميرا والموقع والحجم والمجلد.</string>
+    <string name="tip_more_title">المزيد من الخيارات</string>
+    <string name="tip_more_body">زر ⋮ فيه إعادة التسمية والنقل والنسخ والفتح بتطبيق آخر والضبط كخلفية والعرض على الخريطة.</string>
+    <string name="tip_video_title">إيماءات الفيديو</string>
+    <string name="tip_video_body">اسحب على الجانب الأيسر للتحكم في السطوع وعلى الأيمن للصوت، واسحب لأسفل في المنتصف للإغلاق.</string>
+    <string name="tip_stop">إيقاف النصائح</string>
+    <string name="tips_setting_title">إظهار النصائح</string>
+    <string name="tips_setting_body">بطاقات تظهر من حين لآخر لتوضيح استخدام التطبيق. أوقفها لمنع ظهورها نهائياً.</string>
+    <string name="settings">الإعدادات</string>
+    <string name="settings_update_title">التحقق من التحديثات</string>
+    <string name="settings_update_idle">ابحث عن إصدار أحدث الآن</string>
+    <string name="update_checking">جارٍ التحقق…</string>
+    <string name="update_uptodate">لديك أحدث إصدار</string>
+    <string name="update_check_failed">تعذّر التحقق. تأكد من اتصالك بالإنترنت وحاول مرة أخرى.</string>
+    <string name="update_not_configured">التحديثات غير متاحة في هذا الإصدار</string>
+    <string name="update_found">يوجد إصدار جديد</string>
+    <string name="changelog_title">ما الجديد</string>
+    <string name="changelog_body">التغييرات التي حدثت في كل إصدار</string>
+    <string name="changelog_installed">الإصدار المثبّت: %1$s</string>
+    <string name="changelog_latest">الأحدث</string>
+    <string-array name="changes_1_6">
+        <item>الإعدادات والنصائح</item>
+        <item>صفحة إعدادات جديدة منفصلة عن زر الترتيب.</item>
+        <item>بطاقات نصائح تظهر من حين لآخر وتشرح ميزة واحدة في كل مرة، ويمكن إيقافها نهائياً.</item>
+        <item>التحقق من التحديثات عند الطلب، وقائمة التغييرات هذه.</item>
+        <item>شاشة ترحيب عند أول تشغيل وأيقونة Material You محسّنة.</item>
+    </string-array>
+    <string-array name="changes_1_5">
+        <item>السرعة</item>
+        <item>تُجهَّز الصور المصغّرة في الخلفية حتى والتطبيق مغلق، وتُحفظ في ذاكرة دائمة.</item>
+        <item>تشغيل الفيديوهات الثقيلة التي لا تستطيع شريحة الهاتف فك تشفيرها، بالتحويل التلقائي إلى فك التشفير بالبرنامج.</item>
+        <item>حركة أكثر سلاسة عند فتح الصور والفيديوهات وإغلاقها.</item>
+    </string-array>
+    <string-array name="changes_1_4">
+        <item>الفيديو</item>
+        <item>مشغل الفيديو أصبح داخل العارض، مع إيماءات السطوع والصوت والإغلاق.</item>
+        <item>أدوات الفيديو في شريط واحد مدمج: التقاط صورة والتدوير والسرعة وقفل اللمس.</item>
+        <item>محرر فيديو مدمج: القص والتدوير والعكس وقص الإطار والفلاتر والسرعة ورفع الصوت وتقليل الضوضاء.</item>
+    </string-array>
+    <string-array name="changes_1_3">
+        <item>الأماكن والتفاصيل</item>
+        <item>تجميع الصور وتصفيتها حسب مكان التقاطها.</item>
+        <item>بطاقة تفاصيل فيها الهاتف وإعدادات الكاميرا والموقع والحجم والمجلد.</item>
+        <item>صور الكاميرا الأمامية المعكوسة تظهر تماماً كما في معاينة الكاميرا.</item>
+    </string-array>
+    <string-array name="changes_1_2">
+        <item>الملفات والمجلدات</item>
+        <item>نقل أو نسخ إلى أي مجلد على الهاتف أو كارت الذاكرة.</item>
+        <item>الضغط المطوّل على مجلد لنقله أو نسخه أو إعادة تسميته أو حذفه من شريط سفلي.</item>
+        <item>المجلدات توضح هل هي على الهاتف أم على كارت الذاكرة.</item>
+        <item>الصور المحددة تظهر عليها أرقام، والشريط السفلي يمكنه تدويرها.</item>
+    </string-array>
+    <string-array name="changes_1_1">
+        <item>العارض والإيماءات</item>
+        <item>يفتح العارض نظيفاً: الصورة أو الفيديو فقط.</item>
+        <item>تكبير سلس بالنقر المزدوج وتدوير بإصبعين يُحفظ تلقائياً.</item>
+        <item>القرص لتغيير عدد الأعمدة، ومقبض تمرير سريع يعرض التاريخ.</item>
+        <item>تظهر الصورة التالية بعد حذف صورة.</item>
+    </string-array>
+    <string-array name="changes_1_0">
+        <item>الإصدار الأول</item>
+        <item>معرض فيه الكل والفيديوهات والمجلدات والمفضلة.</item>
+        <item>التجميع حسب اليوم أو الشهر أو السنة، وسلة محذوفات مع الاستعادة.</item>
+        <item>محرر صور بالفلاتر والقص والرسم والنص.</item>
+    </string-array>
 </resources>

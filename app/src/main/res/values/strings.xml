@@ -224,4 +224,86 @@
     <string name="vp_retry">Try again</string>
     <string name="vp_open_external">Open with another app</string>
     <string name="video_heavy_mode">Heavy video: switched to software decoding</string>
+    <string name="tip_label">Tip</string>
+    <string name="tip_got_it">Got it</string>
+    <string name="tip_pinch_title">Change the grid size</string>
+    <string name="tip_pinch_body">Pinch in or out with two fingers to show more or fewer pictures per row.</string>
+    <string name="tip_select_title">Select many at once</string>
+    <string name="tip_select_body">Long-press a picture, then slide your finger over the others to select them all.</string>
+    <string name="tip_fastscroll_title">Jump through your library</string>
+    <string name="tip_fastscroll_body">While scrolling, drag the handle on the edge to move fast. It shows the date you are passing.</string>
+    <string name="tip_sort_title">Group and sort</string>
+    <string name="tip_sort_body">Use the sort button to group by day, month, year or place, and to filter by where a photo was taken.</string>
+    <string name="tip_folder_title">Manage whole folders</string>
+    <string name="tip_folder_body">Long-press a folder to move, copy, rename or delete it from the bar at the bottom.</string>
+    <string name="tip_zoom_title">Zoom in</string>
+    <string name="tip_zoom_body">Double-tap to zoom in and out, or pinch for the exact amount.</string>
+    <string name="tip_rotate_title">Rotate with two fingers</string>
+    <string name="tip_rotate_body">Twist the picture with two fingers. The new rotation is saved automatically.</string>
+    <string name="tip_details_title">See the details</string>
+    <string name="tip_details_body">Swipe up on a picture to see the camera, location, size and folder.</string>
+    <string name="tip_more_title">More actions</string>
+    <string name="tip_more_body">The ⋮ button has rename, move, copy, open with, set as wallpaper and show on map.</string>
+    <string name="tip_video_title">Video gestures</string>
+    <string name="tip_video_body">Slide on the left side for brightness and on the right side for volume. Swipe down in the middle to close.</string>
+    <string name="tip_stop">Stop tips</string>
+    <string name="tips_setting_title">Show tips</string>
+    <string name="tips_setting_body">Occasional cards that explain how to use the app. Switch off to stop them for good.</string>
+    <string name="settings">Settings</string>
+    <string name="settings_update_title">Check for updates</string>
+    <string name="settings_update_idle">Look for a newer version now</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_uptodate">You have the latest version</string>
+    <string name="update_check_failed">Couldn\'t check. Check your connection and try again.</string>
+    <string name="update_not_configured">Updates are not available in this build</string>
+    <string name="update_found">A new version is available</string>
+    <string name="changelog_title">What\'s new</string>
+    <string name="changelog_body">The changes in every version</string>
+    <string name="changelog_installed">Installed version: %1$s</string>
+    <string name="changelog_latest">Latest</string>
+    <string-array name="changes_1_6">
+        <item>Settings and tips</item>
+        <item>A new Settings page, separate from the sort button.</item>
+        <item>Occasional tip cards that teach one feature at a time. They can be stopped for good.</item>
+        <item>Check for updates on demand, and this list of changes.</item>
+        <item>A welcome page on first launch and a refined Material You icon.</item>
+    </string-array>
+    <string-array name="changes_1_5">
+        <item>Speed</item>
+        <item>Thumbnails are prepared in the background, even when the app is closed, and kept in a persistent cache.</item>
+        <item>Heavy videos that the phone\'s chip cannot decode now play, by switching to software decoding automatically.</item>
+        <item>Smoother opening and closing of photos and videos.</item>
+    </string-array>
+    <string-array name="changes_1_4">
+        <item>Video</item>
+        <item>The video player now lives inside the viewer, with brightness, volume and close gestures.</item>
+        <item>Video tools in one compact bar: screenshot, rotate, speed and touch lock.</item>
+        <item>A built-in video editor: trim, rotate, mirror, crop, filters, speed, volume boost and noise reduction.</item>
+    </string-array>
+    <string-array name="changes_1_3">
+        <item>Places and details</item>
+        <item>Group and filter photos by the place where they were taken.</item>
+        <item>A details card with the phone, camera settings, location, size and folder.</item>
+        <item>Front-camera mirrored photos are shown exactly like the camera preview.</item>
+    </string-array>
+    <string-array name="changes_1_2">
+        <item>Files and folders</item>
+        <item>Move or copy to any folder on the phone or the memory card.</item>
+        <item>Long-press a folder to move, copy, rename or delete it from a bottom bar.</item>
+        <item>Folders show whether they are on the phone or the memory card.</item>
+        <item>Selected pictures show numbers, and the bottom bar can rotate them.</item>
+    </string-array>
+    <string-array name="changes_1_1">
+        <item>Viewer and gestures</item>
+        <item>The viewer opens clean, with only the picture or video.</item>
+        <item>Smooth double-tap zoom and two-finger rotation that saves automatically.</item>
+        <item>Pinch to change the number of columns, and a fast-scroll handle that shows the date.</item>
+        <item>The next picture appears after you delete one.</item>
+    </string-array>
+    <string-array name="changes_1_0">
+        <item>First release</item>
+        <item>A gallery with All, Videos, Folders and Favorites.</item>
+        <item>Grouping by day, month or year, and a trash with restore.</item>
+        <item>A photo editor with filters, crop, drawing and text.</item>
+    </string-array>
 </resources>

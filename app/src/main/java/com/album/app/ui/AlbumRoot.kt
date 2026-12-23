@@ -50,6 +50,7 @@ class MainState(
     var openFolder by mutableStateOf<FolderKey?>(null)
     var barsVisible by mutableStateOf(true)
     var showDisplay by mutableStateOf(false)
+    var showSettings by mutableStateOf(false)
 }
 
 /** Opening / closing time of the viewer. */

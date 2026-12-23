@@ -261,6 +261,14 @@ fun ViewerScreen(
                 }
             }
         }
+
+        // one occasional "did you know" card, above the bottom bar
+        TipHost(
+            where = if (cur.isVideo) Tips.Where.VIDEO else Tips.Where.IMAGE,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp)
+                .padding(bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + 110.dp),
+            enabled = !info && transfer == null,
+        )
     }
 
     InfoPanel(info, cur) { info = false }

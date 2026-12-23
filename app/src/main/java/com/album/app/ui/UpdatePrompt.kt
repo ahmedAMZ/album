@@ -37,12 +37,7 @@ fun UpdatePrompt() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var info by remember { mutableStateOf<UpdateInfo?>(null) }
-    var progress by remember { mutableStateOf<Float?>(null) }       // null = not downloading, < 0 = size unknown
-    var apk by remember { mutableStateOf<File?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    var job by remember { mutableStateOf<Job?>(null) }
-    var canInstall by remember { mutableStateOf(UpdateChecker.canInstall(ctx)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { canInstall = UpdateChecker.canInstall(ctx) }
+    var downloadingNow by remember { mutableStateOf(false) }
 
     // Every time the app is opened it looks for a new version right away (after a moment, so the gallery shows first).
     var firstCheckDone by remember { mutableStateOf(false) }
@@ -53,14 +48,27 @@ fun UpdatePrompt() {
     }
     // Coming back to the app after a while (not opened from scratch): checks again, at most every 10 minutes.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (firstCheckDone && info == null && progress == null && UpdateChecker.due(ctx)) {
+        if (firstCheckDone && info == null && UpdateChecker.due(ctx)) {
             scope.launch {
                 UpdateChecker.check(ctx)?.let { if (!UpdateChecker.snoozed(ctx, it.versionCode)) info = it }
             }
         }
     }
 
-    val i = info ?: return
+    info?.let { UpdateDialog(it) { info = null } }
+}
+
+/** The "update available" dialog: download inside the app, then hand the APK to Android's installer. */
+@Composable
+fun UpdateDialog(i: UpdateInfo, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var progress by remember { mutableStateOf<Float?>(null) }       // null = not downloading, < 0 = size unknown
+    var apk by remember { mutableStateOf<File?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    var canInstall by remember { mutableStateOf(UpdateChecker.canInstall(ctx)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { canInstall = UpdateChecker.canInstall(ctx) }
 
     fun download() {
         failed = false
@@ -81,7 +89,7 @@ fun UpdatePrompt() {
 
     val downloading = progress != null
     AlertDialog(
-        onDismissRequest = { if (!downloading) { UpdateChecker.snooze(ctx, i.versionCode); info = null } },
+        onDismissRequest = { if (!downloading) { UpdateChecker.snooze(ctx, i.versionCode); onClose() } },
         title = { Text(stringResource(R.string.update_title)) },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -120,7 +128,7 @@ fun UpdatePrompt() {
             if (downloading) {
                 TextButton({ job?.cancel() }) { Text(stringResource(R.string.cancel)) }
             } else {
-                TextButton({ UpdateChecker.snooze(ctx, i.versionCode); info = null }) { Text(stringResource(R.string.update_later)) }
+                TextButton({ UpdateChecker.snooze(ctx, i.versionCode); onClose() }) { Text(stringResource(R.string.update_later)) }
             }
         },
     )

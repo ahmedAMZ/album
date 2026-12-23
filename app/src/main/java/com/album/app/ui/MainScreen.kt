@@ -258,6 +258,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                 scrolled = scrolled, topInset = topInset,
                 onBack = if (page == 2 && folder != null) ({ st.openFolder = null }) else null,
                 onSort = if (showSort) ({ st.showDisplay = true }) else null,
+                onSettings = { st.showSettings = true },
             )
         }
 
@@ -382,6 +383,19 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                 scope.launch { st.pager.animateScrollToPage(i) }
             }
         }
+
+        // one occasional "did you know" card, above the navigation bar
+        TipHost(
+            where = if (page == 2) Tips.Where.FOLDERS else Tips.Where.GRID,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp).padding(bottom = bottomInset + 100.dp),
+            enabled = !selecting && transferMove == null && !st.showSettings,
+        )
+
+        // ---- Settings: its own full screen, above everything ----
+        AnimatedVisibility(
+            visible = st.showSettings,
+            enter = fadeIn() + slideInVertically { it / 14 }, exit = fadeOut() + slideOutVertically { it / 14 },
+        ) { SettingsScreen { st.showSettings = false } }
     }
 
     transferMove?.let { mv ->
@@ -532,7 +546,7 @@ private fun CircleBarButton(icon: ImageVector, description: String, onClick: () 
 }
 
 @Composable
-private fun TopBar(scrolled: Boolean, topInset: Dp, onBack: (() -> Unit)?, onSort: (() -> Unit)?) {
+private fun TopBar(scrolled: Boolean, topInset: Dp, onBack: (() -> Unit)?, onSort: (() -> Unit)?, onSettings: () -> Unit) {
     val bg = MaterialTheme.colorScheme.background
     val bgAlpha by animateFloatAsState(if (scrolled) 1f else 0f, label = "barBg")
     Box(
@@ -546,13 +560,14 @@ private fun TopBar(scrolled: Boolean, topInset: Dp, onBack: (() -> Unit)?, onSor
                 CircleBarButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), onBack)
             }
         }
+        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (onSort != null) {
             Surface(
                 onClick = onSort, shape = CircleShape,
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 shadowElevation = 2.dp,
-                modifier = Modifier.align(Alignment.CenterEnd).height(44.dp),
+                modifier = Modifier.height(44.dp),
             ) {
                 Row(
                     Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
@@ -562,6 +577,9 @@ private fun TopBar(scrolled: Boolean, topInset: Dp, onBack: (() -> Unit)?, onSor
                     Text(stringResource(R.string.sort_button), style = MaterialTheme.typography.labelLarge)
                 }
             }
+        }
+        // settings: its own button, separate from the sort / display options
+        CircleBarButton(Icons.Outlined.Settings, stringResource(R.string.settings), onSettings)
         }
     }
 }
@@ -675,6 +693,7 @@ private fun DisplaySheet(
                 stringResource(R.string.places_need_internet), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
         }
     }
 }
