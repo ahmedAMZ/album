@@ -217,6 +217,7 @@ fun ViewerScreen(
             Surface(
                 Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
                 shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
             ) {
                 Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (req.trash) {
@@ -246,7 +247,7 @@ fun ViewerScreen(
                             onHold = { confirmForever = true },
                         )
                                         Box {
-                    IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more)) }
+                    IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more), tint = MaterialTheme.colorScheme.onSurface) }
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem({ Text(stringResource(R.string.details)) }, { menu = false; info = true })
                         DropdownMenuItem({ Text(stringResource(R.string.rename)) }, { menu = false; renaming = true })
@@ -402,12 +403,14 @@ private fun DeleteButton(onTap: () -> Unit, onHold: () -> Unit) {
             onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onHold() },
         ),
         contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
+    ) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete), tint = MaterialTheme.colorScheme.onSurface) }
 }
 
 @Composable
 private fun BarButton(icon: ImageVector, label: Int, tint: Color = Color.Unspecified, onClick: () -> Unit) {
-    IconButton(onClick) { Icon(icon, stringResource(label), tint = tint) }
+    IconButton(onClick) {
+        Icon(icon, stringResource(label), tint = if (tint == Color.Unspecified) MaterialTheme.colorScheme.onSurface else tint)
+    }
 }
 
 @Composable
