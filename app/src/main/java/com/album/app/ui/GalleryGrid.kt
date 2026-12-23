@@ -196,22 +196,29 @@ private fun Modifier.dragSelect(
     selected: () -> Set<Long>,
     onSetSelection: (Set<Long>) -> Unit,
     onHaptic: () -> Unit,
+    onTap: (Offset) -> Unit,
 ): Modifier = pointerInput(state) {
     val edge = 90.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
+        val downFree = !down.isConsumed                // a touch that only stops a fling is not a tap
         val slop = viewConfiguration.touchSlop
+        var tapped = false
         val isLong = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
             while (true) {
                 val ev = awaitPointerEvent()
                 val c = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
-                if (ev.changes.size > 1 || c.isConsumed || !c.pressed ||
-                    (c.position - down.position).getDistance() > slop
-                ) return@withTimeoutOrNull false
+                if (ev.changes.size > 1 || c.isConsumed || (c.position - down.position).getDistance() > slop) {
+                    return@withTimeoutOrNull false
+                }
+                if (!c.pressed) { tapped = true; return@withTimeoutOrNull false }
             }
             true
         }
-        if (isLong != null) return@awaitEachGesture   // released / moved before the long press -> normal tap or scroll
+        if (isLong != null) {      // released / moved before the long press -> normal tap or scroll
+            if (tapped && downFree) onTap(down.position)
+            return@awaitEachGesture
+        }
 
         val flat = items()
         val index = HashMap<Long, Int>(flat.size).also { m -> flat.forEachIndexed { i, x -> m[x.id] = i } }
@@ -268,6 +275,15 @@ private fun Modifier.dragSelect(
     }
 }
 
+/** Key of the grid item under [pos] (same maths as the drag-select hit test). */
+private fun LazyGridState.keyAt(pos: Offset): Any? {
+    val shift = -layoutInfo.viewportStartOffset
+    return layoutInfo.visibleItemsInfo.firstOrNull {
+        pos.x >= it.offset.x && pos.x < it.offset.x + it.size.width &&
+            pos.y >= it.offset.y + shift && pos.y < it.offset.y + shift + it.size.height
+    }?.key
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GalleryGrid(
@@ -296,6 +312,12 @@ fun GalleryGrid(
     // 1-based position of every selected item in selection order: shown as a number instead of a tick.
     val selNumbers = remember(selected) { HashMap<Long, Int>(selected.size * 2).also { m -> selected.forEachIndexed { i, id -> m[id] = i + 1 } } }
     val mediaItems = remember(entries) { entries.mapNotNull { (it as? Entry.Item)?.media } }
+    val mediaNow by rememberUpdatedState(mediaItems)
+    val clickNow by rememberUpdatedState(onClick)
+    // One tap handler for the whole grid instead of a clickable per thumbnail: with 6-8 columns hundreds of cells
+    // are alive at once and a clickable (ripple, focus, semantics) is by far the heaviest modifier of a cell.
+    val byId = remember(mediaItems) { HashMap<Long, Media>(mediaItems.size * 2).also { m -> mediaItems.forEach { m[it.id] = it } } }
+    val byIdNow by rememberUpdatedState(byId)
     val lazyBase = (if (title != null) 1 else 0) + (if (entries.isEmpty() && emptyText != null) 1 else 0)
 
     // ---- where the thumbnails are on screen: lets the viewer fly a picture out of / back into its cell ----
@@ -469,8 +491,14 @@ fun GalleryGrid(
             )
             .dragSelect(
                 state = state, scope = scope,
-                items = { mediaItems }, selected = { currentSelected }, onSetSelection = onSetSelection,
+                items = { mediaNow }, selected = { currentSelected }, onSetSelection = onSetSelection,
                 onHaptic = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                onTap = { pos ->
+                    val key = state.keyAt(pos) as? String
+                    if (key != null && key.startsWith("m-")) {
+                        key.substring(2).toLongOrNull()?.let { id -> byIdNow[id]?.let { clickNow(it) } }
+                    }
+                },
             ),
     ) {
         if (title != null) {
@@ -502,7 +530,6 @@ fun GalleryGrid(
                     MediaCell(
                         m = e.media, origin = origin,
                         selected = e.media.id in selected, number = selNumbers[e.media.id] ?: 0, selecting = selecting,
-                        onClick = { onClick(e.media) },
                         fx = cellFx,
                         thumbPx = thumbPx,
                         modifier = Modifier,
@@ -556,7 +583,6 @@ private fun BoxScope.FastScroller(state: LazyGridState, padding: PaddingValues, 
             }
         }
     }
-    val f = if (dragging) dragFraction else fraction
     val curFraction by rememberUpdatedState(fraction)
     val range = (trackPx - thumbPx).coerceAtLeast(1f)
 
@@ -568,10 +594,9 @@ private fun BoxScope.FastScroller(state: LazyGridState, padding: PaddingValues, 
         contentAlignment = Alignment.TopEnd,
     ) {
         AnimatedVisibility(show, enter = fadeIn(), exit = fadeOut()) {
-            val idx = if (dragging) (dragFraction * (state.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)).toInt()
-            else state.firstVisibleItemIndex
             Row(
-                Modifier.offset { IntOffset(0, (f * range).roundToInt()) }.height(64.dp),
+                // read inside the lambda: moving the handle redraws only, it does not recompose
+                Modifier.offset { IntOffset(0, ((if (dragging) dragFraction else fraction) * range).roundToInt()) }.height(64.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AnimatedVisibility(dragging, enter = fadeIn(), exit = fadeOut()) {
@@ -580,7 +605,7 @@ private fun BoxScope.FastScroller(state: LazyGridState, padding: PaddingValues, 
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer, shadowElevation = 4.dp,
                     ) {
                         Text(
-                            label(idx), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            label((dragFraction * (state.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)).toInt()), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                             style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1,
                         )
                     }
@@ -615,7 +640,7 @@ private fun BoxScope.FastScroller(state: LazyGridState, padding: PaddingValues, 
 @Composable
 private fun MediaCell(
     m: Media, origin: String, selected: Boolean, number: Int, selecting: Boolean,
-    onClick: () -> Unit, fx: (GraphicsLayerScope) -> Unit, thumbPx: Int, modifier: Modifier,
+    fx: (GraphicsLayerScope) -> Unit, thumbPx: Int, modifier: Modifier,
 ) {
     // no animation object per cell while nothing is selected: cheaper to scroll on weak phones
     val pad = if (selecting) animateDpAsState(if (selected) 12.dp else 0.dp, label = "selPad").value else 0.dp
@@ -628,15 +653,13 @@ private fun MediaCell(
                 fx(this)                          // pinch: follows the fingers (see PinchFx)
             }
             .aspectRatio(1f)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClick = onClick),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
+        // no padding / clip layer per cell unless the cell is being selected: fewer render nodes while scrolling
         Thumb(
             m, thumbPx,
-            Modifier
-                .fillMaxSize()
-                .padding(pad)
-                .clip(RoundedCornerShape(if (selected) 14.dp else 0.dp)),
+            if (selecting) Modifier.fillMaxSize().padding(pad).clip(RoundedCornerShape(if (selected) 14.dp else 0.dp))
+            else Modifier.fillMaxSize(),
         )
         if (m.isVideo) {
             Row(

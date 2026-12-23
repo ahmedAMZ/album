@@ -47,7 +47,7 @@ object ImageVersion {
 fun thumbCacheKey(uri: Uri, px: Int, v: Int): String = if (v == 0) "thumb:$uri:$px" else "thumb:$uri:$px:$v"
 
 /** Sizes the grid thumbnails are made in. */
-val THUMB_TIERS = intArrayOf(512, 384, 256)
+val THUMB_TIERS = intArrayOf(512, 384, 256, 192, 144)
 
 /**
  * Thumbnail size for a grid cell that is [cellPx] pixels wide: with 2 or 3 columns a 256 px thumbnail was upscaled and
@@ -56,7 +56,24 @@ val THUMB_TIERS = intArrayOf(512, 384, 256)
 fun thumbTierFor(cellPx: Int): Int = when {
     cellPx > 400 -> 512
     cellPx > 290 -> 384
-    else -> 256
+    cellPx > 200 -> 256
+    cellPx > 150 -> 192      // 6-7 columns: a smaller bitmap = less memory, faster decode and GPU upload while scrolling
+    else -> 144              // 8 columns
+}
+
+/** Smaller tiers are cut from the 256 px thumbnail, so the disk cache and the background pre-builder stay unchanged. */
+private const val BASE_PX = 256
+
+private fun fitTo(b: Bitmap, target: Int): Bitmap {
+    val longSide = maxOf(b.width, b.height)
+    if (target >= longSide) return b
+    return try {
+        val f = target.toFloat() / longSide
+        val w = (b.width * f).toInt().coerceAtLeast(1)
+        val h = (b.height * f).toInt().coerceAtLeast(1)
+        val src = if (b.config == Bitmap.Config.HARDWARE) (b.copy(Bitmap.Config.ARGB_8888, false) ?: return b) else b
+        Bitmap.createScaledBitmap(src, w, h, true)
+    } catch (_: Throwable) { b }
 }
 
 /** Memory-cache key of the biggest thumbnail of [uri] that is in memory now (any size), else the 256 px key. */
@@ -153,19 +170,21 @@ class ThumbKeyer : Keyer<ThumbKey> {
 class ThumbFetcher(private val ctx: Context, private val data: ThumbKey) : Fetcher {
     override suspend fun fetch(): FetchResult {
         // Requests that were scrolled away while waiting for a free slot are dropped, not produced for nothing.
+        val base = maxOf(data.px, BASE_PX)
         val bmp = thumbGate.withPermit { cancellableIO { signal ->
             // Read the already corrected thumbnail from persistent storage first.
-            ThumbnailDiskCache.read(ctx, data.uri, data.px, data.v) ?: run {
+            val full = ThumbnailDiskCache.read(ctx, data.uri, base, data.v) ?: run {
                 val own = when {
-                    ExifUtil.peekMirror(ctx, data.uri) == true -> ExifUtil.decodeDisplay(ctx, data.uri, data.px)
-                    isFlippedImage() -> ExifUtil.decodeOriented(ctx, data.uri, data.px)
+                    ExifUtil.peekMirror(ctx, data.uri) == true -> ExifUtil.decodeDisplay(ctx, data.uri, base)
+                    isFlippedImage() -> ExifUtil.decodeOriented(ctx, data.uri, base)
                     else -> null
                 }
-                val decoded = own ?: ctx.contentResolver.loadThumbnail(data.uri, Size(data.px, data.px), signal)
+                val decoded = own ?: ctx.contentResolver.loadThumbnail(data.uri, Size(base, base), signal)
                 // the file is written later on the low-priority thread: it must not hold up the next thumbnail
-                PerfGate.background { ThumbnailDiskCache.write(ctx, data.uri, data.px, data.v, decoded) }
+                PerfGate.background { ThumbnailDiskCache.write(ctx, data.uri, base, data.v, decoded) }
                 decoded
             }
+            if (data.px < base) fitTo(full, data.px) else full
         } }
         // Background: decide right away (once per picture, remembered) how this picture must be oriented, so opening it
         // later needs no work at all. Runs after the thumbnail is on its way, never in front of it.
