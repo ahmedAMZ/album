@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -77,6 +78,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     val favoriteEntries by vm.favoriteEntries.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
     val loaded by vm.loaded.collectAsStateWithLifecycle()
+    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val placeMode by vm.placeMode.collectAsStateWithLifecycle()
     val places by vm.places.collectAsStateWithLifecycle()
     val placeScan by vm.placeScan.collectAsStateWithLifecycle()
@@ -173,12 +175,36 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
         }
     }
 
-    val nested = remember {
+    var pullDistance by remember { mutableFloatStateOf(0f) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val refreshThresholdPx = with(density) { 112.dp.toPx() }
+    val activeGridAtTop = {
+        !st.showTrash && when (st.pager.currentPage) {
+            0 -> st.allGrid.firstVisibleItemIndex == 0 && st.allGrid.firstVisibleItemScrollOffset == 0
+            1 -> st.videoGrid.firstVisibleItemIndex == 0 && st.videoGrid.firstVisibleItemScrollOffset == 0
+            2 -> if (st.openFolder == null) false else st.folderGrid.firstVisibleItemIndex == 0 && st.folderGrid.firstVisibleItemScrollOffset == 0
+            else -> st.favGrid.firstVisibleItemIndex == 0 && st.favGrid.firstVisibleItemScrollOffset == 0
+        }
+    }
+    val nested = remember(refreshThresholdPx) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < -8f) st.barsVisible = false
-                else if (available.y > 8f) st.barsVisible = true
+                if (available.y < -8f) {
+                    st.barsVisible = false
+                    pullDistance = 0f
+                } else if (available.y > 8f) st.barsVisible = true
                 return Offset.Zero
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f && activeGridAtTop() && !vm.refreshing.value) {
+                    pullDistance = (pullDistance + available.y).coerceAtMost(refreshThresholdPx * 1.5f)
+                }
+                return Offset.Zero
+            }
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (pullDistance >= refreshThresholdPx && !vm.refreshing.value) vm.refresh()
+                pullDistance = 0f
+                return Velocity.Zero
             }
         }
     }
@@ -248,6 +274,23 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                     stringResource(R.string.items_count, favoriteEntries.count { it is Entry.Item }),
                     stringResource(R.string.no_favorites), onItemClick,
                 )
+            }
+        }
+
+        val pullProgress = (pullDistance / refreshThresholdPx).coerceIn(0f, 1f)
+        if (refreshing || pullDistance > 0f) {
+            Surface(
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .padding(top = topInset + TOP_BAR_HEIGHT + 8.dp)
+                    .offset(y = (pullProgress * 18f).dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shadowElevation = 4.dp,
+            ) {
+                Box(Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
+                    if (refreshing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                    else CircularProgressIndicator(progress = { pullProgress }, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                }
             }
         }
 

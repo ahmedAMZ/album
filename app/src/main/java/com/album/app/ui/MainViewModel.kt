@@ -49,6 +49,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun showAllHidden() = hidden.showAll()
     val trash = MutableStateFlow<List<Media>>(emptyList())
     val loaded = MutableStateFlow(false)
+    /** True while a manual or automatic media-library refresh is running. */
+    val refreshing = MutableStateFlow(false)
     val selected = MutableStateFlow<Set<Long>>(emptySet())
 
     val settings: StateFlow<ViewSettings> =
@@ -192,15 +194,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
-            // One query. The list is shown at once (cached dates); EXIF / video dates are read only for items that are
-            // new, and the list is published a second time only if that really changed something.
-            val refined = repo.loadProgressive(false) { fast ->
-                publishMedia(fast)
-                loaded.value = true
+            refreshing.value = true
+            try {
+                // One query. The list is shown at once (cached dates); EXIF / video dates are read only for items that are
+                // new, and the list is published a second time only if that really changed something.
+                val refined = repo.loadProgressive(false) { fast ->
+                    publishMedia(fast)
+                    loaded.value = true
+                }
+                if (refined != null) publishMedia(refined)
+                if (trashWanted) loadTrash()
+                if (placeMode.value !is PlaceMode.Off) { placeJob?.cancel(); scanPlaces() }
+            } finally {
+                refreshing.value = false
             }
-            if (refined != null) publishMedia(refined)
-            if (trashWanted) loadTrash()
-            if (placeMode.value !is PlaceMode.Off) { placeJob?.cancel(); scanPlaces() }
         }
     }
 
