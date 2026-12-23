@@ -39,6 +39,8 @@
     <string name="edit">تعديل</string>
     <string name="delete">نقل إلى المحذوفات</string>
     <string name="restore">استعادة</string>
+    <string name="permanent_delete_title">تأكيد الحذف النهائي</string>
+    <string name="permanent_delete_warning">أنت على وشك حذف %1$d من العناصر نهائياً. لا يمكن التراجع عن هذا الإجراء ولن تنتقل الملفات إلى سلة المحذوفات.</string>
     <string name="delete_forever">حذف نهائي</string>
     <string name="selected_count">تم تحديد %1$d</string>
     <string name="empty_library">لا توجد صور أو فيديوهات بعد</string>
@@ -83,6 +85,7 @@
     <string name="crop_apply">تطبيق القص</string>
     <string name="rotate_left">تدوير لليسار</string>
     <string name="rotate_right">تدوير لليمين</string>
+    <string name="rotate_both_directions">تدوير مع عقارب الساعة. اضغط مطولاً للتدوير عكس عقارب الساعة.</string>
     <string name="flip_h">قلب</string>
     <string name="save">حفظ</string>
     <string name="undo">تراجع</string>
@@ -352,6 +355,16 @@
     <string name="vault_move_failed">تعذر نقل الملف إلى الخزنة الخاصة.</string>
     <string name="vault_empty">الخزنة الخاصة فارغة.</string>
     <string name="vault_private_storage">محفوظ في مساحة التطبيق الخاصة</string>
+    <string name="vault_pattern_saved">تم حفظ النمط بنجاح. استخدمه لفتح الخزنة الخاصة.</string>
+    <string name="vault_pattern_mismatch">النمطان غير متطابقين. يرجى رسم النمط مرة أخرى.</string>
+    <string name="vault_wrong_pattern">النمط غير صحيح. حاول مرة أخرى.</string>
+    <string name="vault_reset_verified">تم التحقق من النمط الحالي. أنشئ النمط الجديد.</string>
+    <string name="vault_pattern_too_short">النمط قصير جداً. صِل بين أربع نقاط على الأقل.</string>
+    <string name="vault_security_warning">تنبيه أمني: الملفات داخل هذه الخزنة غير مشفّرة.</string>
+    <string name="vault_restore_warning">تُحفظ الملفات في مساحة التطبيق الخاصة وتُخفى عن معرض الصور، لكن النمط هو قفل للدخول وليس تشفيراً للملفات. عند الاستعادة يُنسخ الملف إلى مجلده الأصلي، أو يضاف إليه الاسم «restored_» إذا وُجد ملف بالاسم نفسه. قد يؤدي مسح بيانات التطبيق أو إلغاء تثبيته إلى حذف ملفات الخزنة نهائياً. احتفظ بنسخة احتياطية من الملفات المهمة.</string>
+    <string name="vault_restore_success">تمت استعادة الملف بنجاح.</string>
+    <string name="vault_restore_failed">تعذرت استعادة الملف. تحقق من مساحة التخزين والأذونات.</string>
+
 
     <string name="vault_enable_in_settings">فعّل الخزنة الخاصة وأنشئ نمطاً من الإعدادات أولاً.</string>
 </resources>

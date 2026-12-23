@@ -11,6 +11,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -60,7 +62,7 @@ private val tabs = listOf(
 
 private val TOP_BAR_HEIGHT = 56.dp
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit) {
     val ctx = LocalContext.current
@@ -83,6 +85,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     val places by vm.places.collectAsStateWithLifecycle()
     val placeScan by vm.placeScan.collectAsStateWithLifecycle()
     var emptyDialog by remember { mutableStateOf(false) }
+    var confirmPermanentDelete by remember { mutableStateOf(false) }
 
     val selectingFolders = selFolders.isNotEmpty()
     val selecting = selected.isNotEmpty() || selectingFolders
@@ -441,10 +444,31 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                             IconButton({ MediaActions.share(ctx, selItems) }) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
                             IconButton({ startTransfer(false) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_to)) }
                             IconButton({ startTransfer(true) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
-                            IconButton({ rotateSelected(-90) }, enabled = hasImages) { Icon(Icons.Outlined.RotateLeft, stringResource(R.string.rotate_left)) }
-                            IconButton({ rotateSelected(90) }, enabled = hasImages) { Icon(Icons.Outlined.RotateRight, stringResource(R.string.rotate_right)) }
+                            Icon(
+                                Icons.Outlined.RotateRight,
+                                contentDescription = stringResource(R.string.rotate_both_directions),
+                                modifier = Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+                                    enabled = hasImages,
+                                    onClick = { rotateSelected(90) },
+                                    onLongClick = { rotateSelected(-90) },
+                                ).padding(12.dp),
+                                tint = if (hasImages) LocalContentColor.current else LocalContentColor.current.copy(alpha = 0.38f),
+                            )
                             IconButton({ vm.hideSelected() }) { Icon(Icons.Outlined.VisibilityOff, stringResource(R.string.hide)) }
-                            IconButton({ launchSender(MediaActions.trash(ctx, selItems, true)) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
+                            Icon(
+                                Icons.Outlined.Delete,
+                                contentDescription = stringResource(R.string.delete),
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .combinedClickable(
+                                        enabled = selItems.isNotEmpty(),
+                                        onClick = { launchSender(MediaActions.trash(ctx, selItems, true)) },
+                                        onLongClick = { if (selItems.isNotEmpty()) confirmPermanentDelete = true },
+                                    )
+                                    .padding(12.dp),
+                                tint = LocalContentColor.current,
+                            )
                         }
                     }
                 }
@@ -543,6 +567,23 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                 }) { Text(stringResource(R.string.ok)) }
             },
             dismissButton = { TextButton({ renamingFolder = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    if (confirmPermanentDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmPermanentDelete = false },
+            title = { Text(stringResource(R.string.permanent_delete_title), color = MaterialTheme.colorScheme.error) },
+            text = { Text(stringResource(R.string.permanent_delete_warning, selItems.size)) },
+            confirmButton = {
+                TextButton({
+                    confirmPermanentDelete = false
+                    launchSender(MediaActions.deleteForever(ctx, selItems))
+                }) {
+                    Text(stringResource(R.string.delete_forever), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton({ confirmPermanentDelete = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 

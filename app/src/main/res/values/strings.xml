@@ -39,6 +39,8 @@
     <string name="edit">Edit</string>
     <string name="delete">Move to trash</string>
     <string name="restore">Restore</string>
+    <string name="permanent_delete_title">Permanent deletion</string>
+    <string name="permanent_delete_warning">You are about to permanently delete %1$d selected item(s). This action cannot be undone and the files will not be moved to the trash.</string>
     <string name="delete_forever">Delete forever</string>
     <string name="selected_count">%1$d selected</string>
     <string name="empty_library">No photos or videos yet</string>
@@ -83,6 +85,7 @@
     <string name="crop_apply">Apply crop</string>
     <string name="rotate_left">Rotate left</string>
     <string name="rotate_right">Rotate right</string>
+    <string name="rotate_both_directions">Rotate clockwise. Long-press to rotate counterclockwise.</string>
     <string name="flip_h">Flip</string>
     <string name="save">Save</string>
     <string name="undo">Undo</string>
@@ -352,6 +355,16 @@
     <string name="vault_move_failed">Could not move this file to Private Vault.</string>
     <string name="vault_empty">Your Private Vault is empty.</string>
     <string name="vault_private_storage">Stored in private app storage</string>
+    <string name="vault_pattern_saved">Pattern saved successfully. Use it to unlock your Private Vault.</string>
+    <string name="vault_pattern_mismatch">The patterns do not match. Please draw the pattern again.</string>
+    <string name="vault_wrong_pattern">Incorrect pattern. Please try again.</string>
+    <string name="vault_reset_verified">Current pattern verified. Create your new pattern.</string>
+    <string name="vault_pattern_too_short">Pattern too short. Connect at least four dots.</string>
+    <string name="vault_security_warning">Security notice: files in this vault are NOT encrypted.</string>
+    <string name="vault_restore_warning">The vault stores files in the app's private storage and hides them from the gallery; the pattern is an access lock, not file encryption. Restoring copies the file back to its original folder (or adds “restored_” if a file with that name already exists). Clearing app data or uninstalling the app can permanently delete vault files. Back up important files separately.</string>
+    <string name="vault_restore_success">File restored successfully.</string>
+    <string name="vault_restore_failed">Could not restore this file. Check available storage and permissions.</string>
+
 
     <string name="vault_enable_in_settings">Enable Private Vault and create a pattern in Settings first.</string>
 </resources>

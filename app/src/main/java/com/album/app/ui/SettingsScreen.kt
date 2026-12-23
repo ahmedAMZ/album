@@ -204,11 +204,25 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit) {
             when (mode) {
                 "setup", "reset_setup" -> { firstPattern = nodes; patternMode = if (mode == "setup") "confirm" else "reset_confirm" }
                 "confirm", "reset_confirm" -> {
-                    if (nodes == firstPattern) { store.setPattern(nodes); patternMode = null; if (mode == "confirm") showVault = true }
-                    else { firstPattern = emptyList(); patternMode = if (mode == "confirm") "setup" else "reset_setup" }
+                    if (nodes == firstPattern) {
+                        store.setPattern(nodes)
+                        Toast.makeText(ctx, ctx.getString(R.string.vault_pattern_saved), Toast.LENGTH_LONG).show()
+                        patternMode = null
+                        if (mode == "confirm") showVault = true
+                    } else {
+                        Toast.makeText(ctx, ctx.getString(R.string.vault_pattern_mismatch), Toast.LENGTH_LONG).show()
+                        firstPattern = emptyList()
+                        patternMode = if (mode == "confirm") "setup" else "reset_setup"
+                    }
                 }
                 "unlock", "reset_verify" -> {
-                    if (store.checkPattern(nodes)) { if (mode == "unlock") { patternMode = null; showVault = true } else patternMode = "reset_setup" }
+                    if (store.checkPattern(nodes)) {
+                        if (mode == "unlock") { patternMode = null; showVault = true }
+                        else {
+                            Toast.makeText(ctx, ctx.getString(R.string.vault_reset_verified), Toast.LENGTH_SHORT).show()
+                            patternMode = "reset_setup"
+                        }
+                    } else Toast.makeText(ctx, ctx.getString(R.string.vault_wrong_pattern), Toast.LENGTH_LONG).show()
                 }
             }
         }) }
@@ -341,6 +355,7 @@ private fun ChangelogPage(installed: String, onBack: () -> Unit) {
 
 @Composable
 private fun PatternDialog(mode: String, onCancel: () -> Unit, onPattern: (List<Int>) -> Unit) {
+    val ctx = LocalContext.current
     var nodes by remember(mode) { mutableStateOf(emptyList<Int>()) }
     var drawing by remember(mode) { mutableStateOf(false) }
     val title = when (mode) {
@@ -362,7 +377,11 @@ private fun PatternDialog(mode: String, onCancel: () -> Unit, onPattern: (List<I
                 val inactiveDot = MaterialTheme.colorScheme.onSurfaceVariant
                 Canvas(Modifier.fillMaxSize().pointerInput(mode) {
                     detectDragGestures(onDragStart = { drawing = true; nodes = hit(it)?.let { n -> listOf(n) } ?: emptyList() },
-                        onDragEnd = { drawing = false; if (nodes.size >= 4) onPattern(nodes) },
+                        onDragEnd = {
+                            drawing = false
+                            if (nodes.size >= 4) onPattern(nodes)
+                            else Toast.makeText(ctx, ctx.getString(R.string.vault_pattern_too_short), Toast.LENGTH_SHORT).show()
+                        },
                         onDragCancel = { drawing = false }) { change, _ ->
                         hit(change.position)?.let { n -> if (n !in nodes) nodes = nodes + n }
                         change.consume()
@@ -391,6 +410,12 @@ private fun PrivateVaultPage(onBack: () -> Unit) {
     var entries by remember { mutableStateOf(store.entries()) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         PageHeader(stringResource(R.string.private_vault), onBack)
+        Surface(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), color = Color(0xFFFFEBEE), shape = RoundedCornerShape(12.dp)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.vault_security_warning), color = Color(0xFFB71C1C), fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.vault_restore_warning), color = Color(0xFFB71C1C), style = MaterialTheme.typography.bodySmall)
+            }
+        }
         if (entries.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(stringResource(R.string.vault_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else LazyColumn(Modifier.weight(1f)) {
@@ -400,7 +425,10 @@ private fun PrivateVaultPage(onBack: () -> Unit) {
                     headlineContent = { Text(entry.name, maxLines = 1) },
                     supportingContent = { Text(stringResource(R.string.vault_private_storage)) },
                     trailingContent = { TextButton(onClick = {
-                        if (store.restore(entry)) entries = store.entries()
+                        if (store.restore(entry)) {
+                            entries = store.entries()
+                            Toast.makeText(ctx, ctx.getString(R.string.vault_restore_success), Toast.LENGTH_SHORT).show()
+                        } else Toast.makeText(ctx, ctx.getString(R.string.vault_restore_failed), Toast.LENGTH_LONG).show()
                     }) { Text(stringResource(R.string.restore)) } },
                 )
             }
