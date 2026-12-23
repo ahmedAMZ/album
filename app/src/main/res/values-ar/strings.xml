@@ -209,7 +209,18 @@
     <string name="ve_f_fade">باهت</string>
     <string name="ve_f_vintage">كلاسيكي</string>
     <string name="ve_f_drama">درامي</string>
+    <string name="view_grid">عرض شبكي</string>
+    <string name="view_list">عرض قائمة</string>
+    <string name="hide">إخفاء</string>
+    <string name="hidden_title">العناصر المخفية</string>
+    <string name="hidden_body">%1$d مجلد، %2$d ملف</string>
+    <string name="hidden_empty">لا يوجد شيء مخفي. اضغط مطولاً على مجلد أو صورة ثم زر العين لإخفائه.</string>
+    <string name="hidden_folders">المجلدات المخفية (%1$d)</string>
+    <string name="hidden_files">الملفات المخفية (%1$d)</string>
+    <string name="hidden_show_all">إظهار الكل</string>
+    <string name="hidden_show_selected">إظهار (%1$d)</string>
     <string name="update_title">يوجد تحديث جديد</string>
+    <string name="update_whats_new">الجديد في هذا الإصدار</string>
     <string name="update_body">إصدار Album %1$s جاهز للتثبيت (%2$s).</string>
     <string name="update_now">حدّث الآن</string>
     <string name="update_later">لاحقاً</string>
@@ -261,6 +272,13 @@
     <string name="changelog_body">التغييرات التي حدثت في كل إصدار</string>
     <string name="changelog_installed">الإصدار المثبّت: %1$s</string>
     <string name="changelog_latest">الأحدث</string>
+    <string-array name="changes_1_7">
+        <item>أسرع وأسهل</item>
+        <item>سكرول أنعم مع الأعمدة الكثيرة: صور مصغّرة أخف ومعالج نقر واحد للشبكة كلها.</item>
+        <item>سلة المحذوفات صارت زراً أحمر بجوار الإعدادات والترتيب، وزر الترتيب أيقونة فقط.</item>
+        <item>دعم صيغ فيديو أكثر وملفات ثقيلة، مع مشغّلات صوت إضافية عبر FFmpeg.</item>
+        <item>اكتشاف التحديثات أسرع وظهورها عند فتح التطبيق مع قائمة التغييرات.</item>
+    </string-array>
     <string-array name="changes_1_6">
         <item>الإعدادات والنصائح</item>
         <item>صفحة إعدادات جديدة منفصلة عن زر الترتيب.</item>

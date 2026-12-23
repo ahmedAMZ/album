@@ -19,7 +19,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = MediaRepository(app)
     private val store = SettingsStore(app)
 
-    val media = MutableStateFlow<List<Media>>(emptyList())
+    private val hidden = HiddenStore(app)
+
+    /** Everything on the phone, including what the user hid. */
+    private val rawMedia = MutableStateFlow<List<Media>>(emptyList())
+
+    /** What the app shows: [rawMedia] without the hidden pictures and folders. */
+    val media: StateFlow<List<Media>> = combine(rawMedia, hidden.ids, hidden.folders) { m, ids, fs ->
+        if (ids.isEmpty() && fs.isEmpty()) m else m.filter { it.id !in ids && it.bucketId !in fs }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Hidden single files (those inside a hidden folder are covered by their folder). */
+    val hiddenFiles: StateFlow<List<Media>> = combine(rawMedia, hidden.ids, hidden.folders) { m, ids, fs ->
+        if (ids.isEmpty()) emptyList() else m.filter { it.id in ids && it.bucketId !in fs }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val hiddenFolders: StateFlow<List<Folder>> = combine(rawMedia, hidden.folders) { m, fs ->
+        if (fs.isEmpty()) emptyList() else m.filter { it.bucketId in fs }.groupBy { it.bucketId }
+            .map { (id, l) -> Folder(id, l.first().bucketName, l.size, l.first()) }
+            .sortedBy { it.name.lowercase() }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun hideSelected() { hidden.hideMedia(selected.value); selected.value = emptySet() }
+    fun hideSelectedFolders() { hidden.hideFolders(selectedFolders.value); selectedFolders.value = emptySet() }
+    fun showHidden(files: Collection<Long>, folders: Collection<Long>) { hidden.showMedia(files); hidden.showFolders(folders) }
+    fun showAllHidden() = hidden.showAll()
     val trash = MutableStateFlow<List<Media>>(emptyList())
     val loaded = MutableStateFlow(false)
     val selected = MutableStateFlow<Set<Long>>(emptySet())
@@ -130,10 +154,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // One query. The list is shown at once (cached dates); EXIF / video dates are read only for items that are
             // new, and the list is published a second time only if that really changed something.
             val refined = repo.loadProgressive(false) { fast ->
-                if (fast != media.value) media.value = fast
+                if (fast != rawMedia.value) rawMedia.value = fast
                 loaded.value = true
             }
-            if (refined != null && refined != media.value) media.value = refined
+            if (refined != null && refined != rawMedia.value) rawMedia.value = refined
             if (trashWanted) loadTrash()
             if (placeMode.value !is PlaceMode.Off) { placeJob?.cancel(); scanPlaces() }
         }

@@ -17,10 +17,17 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.foundation.lazy.grid.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -33,8 +40,11 @@ import kotlinx.coroutines.launch
 /** One entry of the "what's new" list. The texts live in strings.xml (first item of the array = title, the rest = changes). */
 private class ChangelogEntry(val version: String, val array: Int)
 
-// Newest first. To add a release: add an array in strings.xml (both languages) and one line here.
+// Newest first. To add a release: add an array in strings.xml (both languages), one line here, raise `base` in
+// version.properties to the same number and update release-notes/en.txt + ar.txt (shown in the update window).
+// The newest entry shows the exact installed build number (e.g. 1.7.123).
 private val changelog = listOf(
+    ChangelogEntry("1.7", R.array.changes_1_7),
     ChangelogEntry("1.6", R.array.changes_1_6),
     ChangelogEntry("1.5", R.array.changes_1_5),
     ChangelogEntry("1.4", R.array.changes_1_4),
@@ -47,10 +57,13 @@ private val changelog = listOf(
 private enum class UpdateStatus { IDLE, CHECKING, UP_TO_DATE, FAILED, NOT_CONFIGURED, FOUND }
 
 @Composable
-fun SettingsScreen(onClose: () -> Unit) {
+fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var showLog by remember { mutableStateOf(false) }
+    var showHidden by remember { mutableStateOf(false) }
+    val hiddenFiles by vm.hiddenFiles.collectAsStateWithLifecycle()
+    val hiddenFolders by vm.hiddenFolders.collectAsStateWithLifecycle()
     var tipsOn by remember { mutableStateOf(Tips.isEnabled(ctx)) }
     var status by remember { mutableStateOf(UpdateStatus.IDLE) }
     var found by remember { mutableStateOf<UpdateInfo?>(null) }
@@ -58,11 +71,13 @@ fun SettingsScreen(onClose: () -> Unit) {
         try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
     }
 
-    BackHandler { if (showLog) showLog = false else onClose() }
+    BackHandler { if (showLog) showLog = false else if (showHidden) showHidden = false else onClose() }
 
     Surface(Modifier.fillMaxSize()) {
         if (showLog) {
             ChangelogPage(versionName) { showLog = false }
+        } else if (showHidden) {
+            HiddenPage(vm) { showHidden = false }
         } else {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 PageHeader(stringResource(R.string.settings), onClose)
@@ -74,6 +89,14 @@ fun SettingsScreen(onClose: () -> Unit) {
                         supportingContent = { Text(stringResource(R.string.tips_setting_body)) },
                         trailingContent = { Switch(tipsOn, { tipsOn = it; Tips.setEnabled(ctx, it) }) },
                         modifier = Modifier.clickable { tipsOn = !tipsOn; Tips.setEnabled(ctx, tipsOn) },
+                    )
+                    // Hidden pictures, videos and folders
+                    ListItem(
+                        leadingContent = { Icon(Icons.Outlined.VisibilityOff, null, tint = MaterialTheme.colorScheme.primary) },
+                        headlineContent = { Text(stringResource(R.string.hidden_title)) },
+                        supportingContent = { Text(stringResource(R.string.hidden_body, hiddenFolders.size, hiddenFiles.size)) },
+                        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                        modifier = Modifier.clickable { showHidden = true },
                     )
                     // Check for updates now
                     ListItem(
@@ -139,6 +162,78 @@ private fun PageHeader(title: String, onBack: () -> Unit) {
     }
 }
 
+/** Hidden folders and files: tick what should be shown again, or show everything at once. */
+@Composable
+private fun HiddenPage(vm: MainViewModel, onBack: () -> Unit) {
+    val files by vm.hiddenFiles.collectAsStateWithLifecycle()
+    val folders by vm.hiddenFolders.collectAsStateWithLifecycle()
+    var pickedFiles by remember { mutableStateOf(emptySet<Long>()) }
+    var pickedFolders by remember { mutableStateOf(emptySet<Long>()) }
+    val picked = pickedFiles.size + pickedFolders.size
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        PageHeader(stringResource(R.string.hidden_title), onBack)
+        if (files.isEmpty() && folders.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth().padding(32.dp), Alignment.Center) {
+                Text(stringResource(R.string.hidden_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(4), modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (folders.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(stringResource(R.string.hidden_folders, folders.size), Modifier.padding(8.dp, 8.dp, 8.dp, 4.dp),
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                    items(folders, key = { "f${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { f ->
+                        val on = f.id in pickedFolders
+                        ListItem(
+                            leadingContent = {
+                                Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp))) { Thumb(f.cover, 256, Modifier.fillMaxSize()) }
+                            },
+                            headlineContent = { Text(f.name, maxLines = 1) },
+                            supportingContent = { Text(stringResource(R.string.items_count, f.count)) },
+                            trailingContent = { Checkbox(on, null) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.clickable { pickedFolders = if (on) pickedFolders - f.id else pickedFolders + f.id },
+                        )
+                    }
+                }
+                if (files.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(stringResource(R.string.hidden_files, files.size), Modifier.padding(8.dp, 12.dp, 8.dp, 4.dp),
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                    items(files, key = { "m${it.id}" }) { m ->
+                        val on = m.id in pickedFiles
+                        Box(
+                            Modifier.aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .clickable { pickedFiles = if (on) pickedFiles - m.id else pickedFiles + m.id },
+                        ) {
+                            Thumb(m, 256, Modifier.fillMaxSize())
+                            if (on) {
+                                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)))
+                                Icon(Icons.Filled.CheckCircle, null, Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton({ vm.showAllHidden(); pickedFiles = emptySet(); pickedFolders = emptySet() }, Modifier.weight(1f)) {
+                    Text(stringResource(R.string.hidden_show_all))
+                }
+                Button(
+                    { vm.showHidden(pickedFiles, pickedFolders); pickedFiles = emptySet(); pickedFolders = emptySet() },
+                    Modifier.weight(1f), enabled = picked > 0,
+                ) { Text(stringResource(R.string.hidden_show_selected, picked)) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ChangelogPage(installed: String, onBack: () -> Unit) {
     val ctx = LocalContext.current
@@ -161,7 +256,7 @@ private fun ChangelogPage(installed: String, onBack: () -> Unit) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
-                                Text(entry.version, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Text(if (index == 0 && installed.startsWith(entry.version)) installed else entry.version, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                             }
                             if (index == 0) {
                                 Text(stringResource(R.string.changelog_latest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)

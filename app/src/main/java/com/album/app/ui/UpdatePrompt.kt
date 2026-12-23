@@ -96,11 +96,18 @@ fun UpdateDialog(i: UpdateInfo, onClose: () -> Unit) {
                 val size = if (i.size > 0) Formatter.formatShortFileSize(ctx, i.size) else ""
                 Text(stringResource(R.string.update_body, i.versionName, size))
                 if (i.notes.isNotBlank() && !downloading) {
-                    Text(
-                        i.notes, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState()),
-                    )
+                    // first line = title of the release, the others = changes
+                    val lines = i.notes.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                    Column(
+                        Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(stringResource(R.string.update_whats_new), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        lines.forEachIndexed { n, line ->
+                            if (n == 0 && lines.size > 1) Text(line, style = MaterialTheme.typography.titleSmall)
+                            else Text("• $line", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
                 progress?.let { p ->
                     if (p >= 0f) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())

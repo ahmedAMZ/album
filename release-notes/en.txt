@@ -1,0 +1,5 @@
+Faster and easier
+Smoother scrolling with many columns: lighter thumbnails and one tap handler for the whole grid.
+The recycle bin is a red button next to Settings and Sort; Sort is now just an icon.
+Many more video formats and heavy files play, with sound codecs added through FFmpeg.
+Updates are detected faster and shown when the app opens, with the list of changes.

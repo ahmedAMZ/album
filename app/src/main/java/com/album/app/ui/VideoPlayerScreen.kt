@@ -12,8 +12,18 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.animation.core.animate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -94,6 +104,10 @@ fun VideoPlayerScreen(
     var locked by remember { mutableStateOf(false) }
     var landscape by remember { mutableStateOf(false) }
     var hud by remember { mutableStateOf<Hud?>(null) }
+    var boost by remember { mutableStateOf(false) }                 // press-and-hold fast playback
+    var zoom by remember { mutableFloatStateOf(1f) }                // two-finger zoom of the picture
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    val playerNow by rememberUpdatedState(player)
     var speedMenu by remember { mutableStateOf(false) }
     var scrub by remember { mutableStateOf<Float?>(null) }
 
@@ -160,6 +174,10 @@ fun VideoPlayerScreen(
     LaunchedEffect(paused) { if (paused) player.pause() }
     BackHandler { if (!locked) onClose() }
 
+    val controlsNow by rememberUpdatedState(controls)
+    // in landscape the screen is short: the tool pill sits higher and the progress bar lower so neither touches the play buttons
+    val landscapeScreen = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
     fun curBrightness(): Float {
         val b = activity?.window?.attributes?.screenBrightness ?: -1f
         return if (b >= 0f) b else Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f
@@ -190,18 +208,18 @@ fun VideoPlayerScreen(
 
     Box(
         Modifier.fillMaxSize()   // transparent: the viewer's thumbnail shows until the first video frame
-            .pointerInput(locked) {
-                detectTapGestures(
-                    onTap = { onControls(!controls) },
-                    onDoubleTap = { o ->
-                        if (!locked) {
-                            val back = o.x < size.width / 2
-                            player.seekTo((player.currentPosition + if (back) -10_000 else 10_000).coerceIn(0L, dur))
-                            hud = Hud(if (back) Icons.Filled.Replay10 else Icons.Filled.Forward10, if (back) "−10s" else "+10s")
-                        }
-                    },
-                )
-            }
+            .instantTap(
+                locked,
+                onTap = { onControls(!controlsNow) },          // at once: no wait for a possible double tap
+                onSecondTap = { onControls(false) },            // seeking: keep the screen clear
+                onDoubleTap = { o, sz ->
+                    if (!locked) {
+                        val back = o.x < sz.width / 2
+                        player.seekTo((player.currentPosition + if (back) -10_000 else 10_000).coerceIn(0L, dur))
+                        hud = Hud(if (back) Icons.Filled.Replay10 else Icons.Filled.Forward10, if (back) "−10s" else "+10s")
+                    }
+                },
+            )
             .pointerInput(locked) {
                 if (locked) return@pointerInput
                 // Three vertical zones: left = brightness, right = volume, middle = swipe UP for the video's properties card
@@ -238,6 +256,69 @@ fun VideoPlayerScreen(
                         }
                     },
                 )
+            }
+            // press and hold: plays at double speed until the finger lifts
+            .pointerInput(locked) {
+                if (locked) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val slop = viewConfiguration.touchSlop
+                    val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val c = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                            if (ev.changes.size > 1 || c.isConsumed || !c.pressed || (c.position - down.position).getDistance() > slop) {
+                                return@withTimeoutOrNull true
+                            }
+                        }
+                        true
+                    }
+                    if (released != null) return@awaitEachGesture
+                    val p = playerNow
+                    val before = p.playbackParameters.speed
+                    p.setPlaybackSpeed(2f)
+                    boost = true
+                    try {
+                        do { val ev = awaitPointerEvent() } while (ev.changes.any { it.pressed })
+                    } finally {
+                        p.setPlaybackSpeed(before)
+                        boost = false
+                    }
+                }
+            }
+            // two fingers: zoom (and move) the picture like a photo; one finger moves it while zoomed in
+            .pointerInput(locked) {
+                if (locked) return@pointerInput
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var touched = false
+                    do {
+                        val ev = awaitPointerEvent()
+                        if (ev.changes.size > 1 || zoom > 1f) {
+                            touched = true
+                            val z = ev.calculateZoom()
+                            val d = ev.calculatePan()
+                            val ns = (zoom * z).coerceIn(0.8f, 6f)
+                            val c = Offset(size.width / 2f, size.height / 2f)
+                            var o = pan
+                            if (ev.changes.size > 1) {
+                                val centroid = ev.calculateCentroid(useCurrent = false)
+                                o = ((centroid - c) - ((centroid - c - pan) / zoom) * ns) + d
+                            } else o += d
+                            zoom = ns
+                            pan = if (ns <= 1f) Offset.Zero else {
+                                val mx = size.width * (ns - 1f) / 2f
+                                val my = size.height * (ns - 1f) / 2f
+                                Offset(o.x.coerceIn(-mx, mx), o.y.coerceIn(-my, my))
+                            }
+                            ev.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                    } while (ev.changes.any { it.pressed })
+                    if (touched && zoom < 1f) {
+                        val from = zoom
+                        scope.launch { animate(from, 1f, animationSpec = tween(180)) { v, _ -> zoom = v }; zoom = 1f; pan = Offset.Zero }
+                    }
+                }
             },
     ) {
         AndroidView(
@@ -251,15 +332,29 @@ fun VideoPlayerScreen(
                 }
             },
             update = { it.player = player },     // follows the player when it is rebuilt
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                scaleX = zoom; scaleY = zoom
+                translationX = pan.x; translationY = pan.y
+            },
         )
 
+        if (boost) {
+            Row(
+                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 24.dp)
+                    .clip(CircleShape).background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Filled.FastForward, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Text("2x", color = Color.White, style = MaterialTheme.typography.titleMedium)
+            }
+        }
 
-        AnimatedVisibility(controls && !locked, enter = fadeIn(), exit = fadeOut()) {
+
+        AnimatedVisibility(controls && !locked, enter = fadeIn(tween(140)), exit = fadeOut(tween(90))) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
                 // Back button + title come from the viewer's top bar; the video tools sit together in one light pill just below it.
                 Surface(
-                    Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 80.dp),
+                    Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = if (landscapeScreen) 56.dp else 80.dp),
                     shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                 ) {
@@ -298,7 +393,7 @@ fun VideoPlayerScreen(
                 }
 
                 // Sits right ABOVE the viewer's floating button bar.
-                Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 76.dp)) {
+                Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = if (landscapeScreen) 60.dp else 76.dp)) {
                     Slider(
                         value = (scrub ?: pos.toFloat()).coerceIn(0f, dur.toFloat()),
                         onValueChange = { scrub = it },

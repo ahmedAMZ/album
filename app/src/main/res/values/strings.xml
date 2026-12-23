@@ -209,7 +209,18 @@
     <string name="ve_f_fade">Faded</string>
     <string name="ve_f_vintage">Vintage</string>
     <string name="ve_f_drama">Dramatic</string>
+    <string name="view_grid">Grid view</string>
+    <string name="view_list">List view</string>
+    <string name="hide">Hide</string>
+    <string name="hidden_title">Hidden items</string>
+    <string name="hidden_body">%1$d folders, %2$d files</string>
+    <string name="hidden_empty">Nothing is hidden. Long-press a folder or a picture and tap the eye button to hide it.</string>
+    <string name="hidden_folders">Hidden folders (%1$d)</string>
+    <string name="hidden_files">Hidden files (%1$d)</string>
+    <string name="hidden_show_all">Show all</string>
+    <string name="hidden_show_selected">Show again (%1$d)</string>
     <string name="update_title">Update available</string>
+    <string name="update_whats_new">What\'s new in this version</string>
     <string name="update_body">Album %1$s is ready to install (%2$s).</string>
     <string name="update_now">Update now</string>
     <string name="update_later">Later</string>
@@ -261,6 +272,13 @@
     <string name="changelog_body">The changes in every version</string>
     <string name="changelog_installed">Installed version: %1$s</string>
     <string name="changelog_latest">Latest</string>
+    <string-array name="changes_1_7">
+        <item>Faster and easier</item>
+        <item>Smoother scrolling with many columns: lighter thumbnails and one tap handler for the whole grid.</item>
+        <item>The recycle bin is a red button next to Settings and Sort; Sort is now just an icon.</item>
+        <item>Many more video formats and heavy files play, with sound codecs added through FFmpeg.</item>
+        <item>Updates are detected faster and shown when the app opens, with the list of changes.</item>
+    </string-array>
     <string-array name="changes_1_6">
         <item>Settings and tips</item>
         <item>A new Settings page, separate from the sort button.</item>

@@ -110,12 +110,15 @@ object UpdateChecker {
             if (apk == null) continue
             var code = -1L
             var name = ""
+            var metaNotes = ""
             val metaUrl = meta?.optString("browser_download_url").orEmpty()
             if (metaUrl.isNotEmpty()) {
                 runCatching {
                     val m = JSONObject(httpGet(metaUrl))
                     code = m.getLong("versionCode")
                     name = m.optString("versionName")
+                    val ar = java.util.Locale.getDefault().language == "ar"
+                    metaNotes = m.optString(if (ar) "notes_ar" else "notes_en").ifBlank { m.optString("notes_en") }.trim()
                 }
             }
             if (code < 0) {
@@ -127,7 +130,7 @@ object UpdateChecker {
             }
             if (code < 0) continue
             if (best == null || code > best.versionCode) {
-                val notes = if (rel.optBoolean("prerelease")) "" else rel.optString("body").trim().take(600)
+                val notes = metaNotes.ifBlank { if (rel.optBoolean("prerelease")) "" else rel.optString("body").trim().take(600) }
                 best = UpdateInfo(name.ifBlank { code.toString() }, code, apk.getString("browser_download_url"), apk.optLong("size"), notes)
             }
         }

@@ -7,6 +7,9 @@ plugins {
 val keystorePath: String? = System.getenv("KEYSTORE_FILE")
 // "owner/repo" the in-app updater reads releases from. On GitHub Actions it is the repository being built;
 // for local builds set  album.updateRepo=owner/repo  in gradle.properties (empty = updater off).
+// Release number family (version.properties at the project root): the build is named <base>.<CI run number>.
+val baseVersion: String = file("../version.properties").takeIf { it.exists() }?.readLines()
+    ?.firstOrNull { it.startsWith("base=") }?.substringAfter("base=")?.trim().orEmpty().ifEmpty { "1.0" }
 val updateRepo: String = System.getenv("GITHUB_REPOSITORY") ?: (project.findProperty("album.updateRepo") as String?) ?: ""
 
 android {
@@ -20,7 +23,7 @@ android {
         resourceConfigurations += listOf("en", "ar")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }   // FFmpeg native libraries: phones only, keeps the APK small
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "1.0"
+        versionName = System.getenv("VERSION_NAME") ?: "$baseVersion.0"
         buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
     signingConfigs {

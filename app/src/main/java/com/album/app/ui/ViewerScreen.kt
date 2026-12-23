@@ -15,6 +15,7 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -185,7 +186,7 @@ fun ViewerScreen(
             )
         }
 
-        AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter), enter = fadeIn(tween(140)), exit = fadeOut(tween(90))) {
             Row(
                 Modifier.fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent)))
@@ -202,7 +203,7 @@ fun ViewerScreen(
 
         AnimatedVisibility(
             chrome, Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
+            enter = slideInVertically(tween(160)) { it } + fadeIn(tween(140)), exit = slideOutVertically(tween(110)) { it } + fadeOut(tween(90)),
         ) {
             Surface(
                 Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -218,7 +219,11 @@ fun ViewerScreen(
                             launchSender(MediaActions.favorite(ctx, listOf(cur), !cur.isFavorite))
                         }
                         BarButton(Icons.Outlined.Edit, R.string.edit) { onEdit(cur) }
-                        BarButton(Icons.Outlined.Delete, R.string.delete) { launchRemoving(MediaActions.trash(ctx, listOf(cur), true)) }
+                        // tap: move to the recycle bin; press and hold: delete for good (the system asks to confirm)
+                        DeleteButton(
+                            onTap = { launchRemoving(MediaActions.trash(ctx, listOf(cur), true)) },
+                            onHold = { launchRemoving(MediaActions.deleteForever(ctx, listOf(cur))) },
+                        )
                                         Box {
                     IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more)) }
                     DropdownMenu(menu, { menu = false }) {
@@ -317,6 +322,60 @@ fun ViewerScreen(
     }
 }
 
+/**
+ * Tap handling without the double-tap wait: a single tap is reported the moment the finger lifts (so bars hide / show
+ * at once), instead of ~300 ms later when the system is sure it was not the first half of a double tap.
+ * A second tap within the double-tap time is reported as [onDoubleTap] only (it does not toggle again).
+ */
+internal fun Modifier.instantTap(
+    key: Any?, onTap: () -> Unit, onDoubleTap: (Offset, IntSize) -> Unit, onSecondTap: () -> Unit = {},
+): Modifier = pointerInput(key) {
+    var lastUp = 0L
+    var lastPos = Offset.Zero
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        var ok = !down.isConsumed
+        var up: androidx.compose.ui.input.pointer.PointerInputChange? = null
+        while (true) {
+            val ev = awaitPointerEvent()
+            if (ev.changes.size > 1 || ev.changes.any { it.isConsumed }) ok = false
+            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+            if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) ok = false
+            if (!c.pressed) { up = c; break }
+        }
+        val u = up
+        if (!ok || u == null || u.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) {
+            lastUp = 0L
+            return@awaitEachGesture
+        }
+        u.consume()
+        if (lastUp != 0L && u.uptimeMillis - lastUp <= viewConfiguration.doubleTapTimeoutMillis &&
+            (u.position - lastPos).getDistance() < viewConfiguration.touchSlop * 6
+        ) {
+            lastUp = 0L
+            onSecondTap()
+            onDoubleTap(u.position, size)
+        } else {
+            lastUp = u.uptimeMillis
+            lastPos = u.position
+            onTap()
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun DeleteButton(onTap: () -> Unit, onHold: () -> Unit) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+            onClick = onTap,
+            onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onHold() },
+        ),
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
+}
+
 @Composable
 private fun BarButton(icon: ImageVector, label: Int, onClick: () -> Unit) {
     IconButton(onClick) { Icon(icon, stringResource(label)) }
@@ -363,23 +422,24 @@ private fun ViewerPage(
     Box(
         Modifier.fillMaxSize()
             .onSizeChanged { size = it }
-            .pointerInput(m.id) {
-                detectTapGestures(
-                    onTap = { onTap() },
-                    onDoubleTap = { tap ->
-                        if (!m.isVideo) {
-                            if (scale > 1.05f) {
-                                animateTo(1f, Offset.Zero)
-                            } else {
-                                val ns = 2.5f
-                                val c = Offset(size.width / 2f, size.height / 2f)
-                                val q = (tap - c - offset) / scale          // tapped point relative to the image centre
-                                animateTo(ns, clampOffset((tap - c) - q * ns, ns))
-                            }
+            .instantTap(
+                m.id,
+                onTap = { onTap() },
+                // the first tap of a double tap already toggled the bars: hide them for good while zooming
+                onSecondTap = { if (!m.isVideo) onControls(false) },
+                onDoubleTap = { tap, _ ->
+                    if (!m.isVideo) {
+                        if (scale > 1.05f) {
+                            animateTo(1f, Offset.Zero)
+                        } else {
+                            val ns = 2.5f
+                            val c = Offset(size.width / 2f, size.height / 2f)
+                            val q = (tap - c - offset) / scale          // tapped point relative to the image centre
+                            animateTo(ns, clampOffset((tap - c) - q * ns, ns))
                         }
-                    },
-                )
-            }
+                    }
+                },
+            )
             .pointerInput(m.id, rotateEnabled) {
                 if (m.isVideo) return@pointerInput
                 awaitEachGesture {

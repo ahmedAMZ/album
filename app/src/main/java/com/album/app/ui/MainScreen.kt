@@ -17,6 +17,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -59,6 +60,7 @@ private val TOP_BAR_HEIGHT = 56.dp
 @Composable
 fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit) {
     val ctx = LocalContext.current
+    remember { FolderPrefs.load(ctx) }
     val scope = rememberCoroutineScope()
 
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -217,13 +219,15 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                 )
                 2 -> if (folder == null) {
                     FolderList(
-                        folders, trash,
+                        folders,
                         onOpen = { k -> scope.launch { st.folderGrid.scrollToItem(0) }; st.openFolder = k },
                         padding = gridPadding,
                         state = st.folderList,
                         title = stringResource(R.string.tab_folders),
                         subtitle = stringResource(R.string.subtitle_folders, folders.size),
                         selectedFolders = selFolders, onToggle = vm::toggleFolder,
+                        listMode = FolderPrefs.list, columns = FolderPrefs.cols,
+                        onColumnsChange = { FolderPrefs.setCols(ctx, it) },
                     )
                 } else {
                     val list = remember(media, trash, folder) {
@@ -259,6 +263,12 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                 onBack = if (page == 2 && folder != null) ({ st.openFolder = null }) else null,
                 onSort = if (showSort) ({ st.showDisplay = true }) else null,
                 onSettings = { st.showSettings = true },
+                onViewMode = if (page == 2 && folder == null) ({ FolderPrefs.setList(ctx, !FolderPrefs.list) }) else null,
+                onTrash = if (inTrash && page == 2) null else ({
+                    vm.ensureTrash()
+                    st.openFolder = FolderKey(-1, "", true)
+                    if (page != 2) scope.launch { st.pager.animateScrollToPage(2) }
+                }),
             )
         }
 
@@ -356,6 +366,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                             IconButton({ startTransfer(false, folders = true) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_to)) }
                             IconButton({ startTransfer(true, folders = true) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
                             IconButton({ renamingFolder = true }, enabled = selFolders.size == 1) { Icon(Icons.Outlined.DriveFileRenameOutline, stringResource(R.string.rename)) }
+                            IconButton({ vm.hideSelectedFolders() }) { Icon(Icons.Outlined.VisibilityOff, stringResource(R.string.hide)) }
                             IconButton({ deleteFolders = true }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
                         } else {
                             val hasImages = selItems.any { !it.isVideo }
@@ -364,6 +375,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                             IconButton({ startTransfer(true) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
                             IconButton({ rotateSelected(-90) }, enabled = hasImages) { Icon(Icons.Outlined.RotateLeft, stringResource(R.string.rotate_left)) }
                             IconButton({ rotateSelected(90) }, enabled = hasImages) { Icon(Icons.Outlined.RotateRight, stringResource(R.string.rotate_right)) }
+                            IconButton({ vm.hideSelected() }) { Icon(Icons.Outlined.VisibilityOff, stringResource(R.string.hide)) }
                             IconButton({ launchSender(MediaActions.trash(ctx, selItems, true)) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
                         }
                     }
@@ -395,7 +407,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
         AnimatedVisibility(
             visible = st.showSettings,
             enter = fadeIn() + slideInVertically { it / 14 }, exit = fadeOut() + slideOutVertically { it / 14 },
-        ) { SettingsScreen { st.showSettings = false } }
+        ) { SettingsScreen(vm) { st.showSettings = false } }
     }
 
     transferMove?.let { mv ->
@@ -546,7 +558,7 @@ private fun CircleBarButton(icon: ImageVector, description: String, onClick: () 
 }
 
 @Composable
-private fun TopBar(scrolled: Boolean, topInset: Dp, onBack: (() -> Unit)?, onSort: (() -> Unit)?, onSettings: () -> Unit) {
+private fun TopBar(scrolled: Boolean, topInset: Dp, onBack: (() -> Unit)?, onSort: (() -> Unit)?, onSettings: () -> Unit, onViewMode: (() -> Unit)?, onTrash: (() -> Unit)?) {
     val bg = MaterialTheme.colorScheme.background
     val bgAlpha by animateFloatAsState(if (scrolled) 1f else 0f, label = "barBg")
     Box(
@@ -569,13 +581,25 @@ private fun TopBar(scrolled: Boolean, topInset: Dp, onBack: (() -> Unit)?, onSor
                 shadowElevation = 2.dp,
                 modifier = Modifier.height(44.dp),
             ) {
-                Row(
-                    Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Outlined.Tune, null, Modifier.size(20.dp))
-                    Text(stringResource(R.string.sort_button), style = MaterialTheme.typography.labelLarge)
+                Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Tune, stringResource(R.string.sort_button), Modifier.size(22.dp))
                 }
+            }
+        }
+        if (onViewMode != null) {
+            CircleBarButton(
+                if (FolderPrefs.list) Icons.Filled.GridView else Icons.AutoMirrored.Filled.ViewList,
+                stringResource(if (FolderPrefs.list) R.string.view_grid else R.string.view_list), onViewMode,
+            )
+        }
+        // recycle bin: its own red button
+        if (onTrash != null) {
+            Surface(
+                onClick = onTrash, shape = CircleShape,
+                color = Color(0xFFD32F2F), contentColor = Color.White,
+                shadowElevation = 2.dp, modifier = Modifier.size(44.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Delete, stringResource(R.string.trash)) }
             }
         }
         // settings: its own button, separate from the sort / display options

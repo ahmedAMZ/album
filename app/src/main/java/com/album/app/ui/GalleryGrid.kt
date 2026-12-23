@@ -74,7 +74,7 @@ private class PinchJobs { var settle: Job? = null; var fade: Job? = null }
 const val PINCH_ANIM_MS = 320
 
 /** How long the thumbnails glide to their new places after the grid re-flows to another column count. */
-private const val SETTLE_MS = 240
+internal const val SETTLE_MS = 240
 
 /**
  * Live pinch state. While the fingers move, [live] is the size factor of every thumbnail (1 = as laid out) around
@@ -83,7 +83,7 @@ private const val SETTLE_MS = 240
  * while [live] keeps following the fingers.
  */
 @Stable
-private class PinchFx {
+internal class PinchFx {
     var live by mutableFloatStateOf(1f)
     var pivot by mutableStateOf(Offset.Zero)
     var newCellW by mutableFloatStateOf(0f)
@@ -164,7 +164,7 @@ fun Thumb(m: Media, px: Int, modifier: Modifier = Modifier, scale: ContentScale 
     AsyncImage(model = req, contentDescription = null, modifier = modifier, contentScale = scale)
 }
 
-private fun Modifier.pinchToZoom(onStart: (Offset) -> Unit, onZoom: (Float) -> Unit, onEnd: () -> Unit): Modifier = pointerInput(Unit) {
+internal fun Modifier.pinchToZoom(onStart: (Offset) -> Unit, onZoom: (Float) -> Unit, onEnd: () -> Unit): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         var pinching = false

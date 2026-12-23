@@ -83,7 +83,8 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             echo "VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
           else
-            echo "VERSION_NAME=1.0.${{ github.run_number }}" >> "$GITHUB_ENV"
+            BASE=$(grep '^base=' version.properties | cut -d= -f2 | tr -d '[:space:]')
+            echo "VERSION_NAME=${BASE:-1.0}.${{ github.run_number }}" >> "$GITHUB_ENV"
           fi
 
       # Quality checks never block producing the app.
@@ -109,7 +110,11 @@ jobs:
           mkdir -p dist
           cp app/build/outputs/apk/release/*.apk "dist/Album-${VERSION_NAME}.apk"
           # read by the in-app updater to know which version this release contains
-          printf '{"versionCode":%s,"versionName":"%s"}\n' "$VERSION_CODE" "$VERSION_NAME" > dist/update.json
+          # the change list travels with the build, so the update window can show it before installing
+          jq -n --arg c "$VERSION_CODE" --arg n "$VERSION_NAME" \
+            --rawfile en release-notes/en.txt --rawfile ar release-notes/ar.txt \
+            '{versionCode:($c|tonumber),versionName:$n,notes_en:$en,notes_ar:$ar}' > dist/update.json
+          cat dist/update.json
           ls -lh dist
 
       - name: Upload builds
