@@ -5,6 +5,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.SlowMotionVideo
 import androidx.compose.ui.graphics.Brush
@@ -96,9 +97,11 @@ fun VideoPlayerScreen(
     var level by remember(media.id) { mutableIntStateOf(VideoProbe.startLevel(ctx, media.uri, "${media.id}:${media.size}")) }
     var retry by remember { mutableIntStateOf(0) }
     var resumeAt by remember { mutableLongStateOf(-1L) }
+    var userRate by remember(media.id) { mutableFloatStateOf(1f) }    // the speed chosen by press-and-hold / the menu; kept if the player is rebuilt
     val player = remember(level, retry) {
         PlayerFactory.create(ctx, level).apply {
             setMediaItem(MediaItem.fromUri(media.uri))
+            if (userRate != 1f) setPlaybackSpeed(userRate)
             prepare()
             val saved = if (resumeAt >= 0) resumeAt else prefs.getLong(media.id.toString(), 0L)
             if (saved > 0) seekTo(saved)
@@ -112,11 +115,30 @@ fun VideoPlayerScreen(
     var locked by remember { mutableStateOf(false) }
     var landscape by remember { mutableStateOf(false) }
     var hud by remember { mutableStateOf<Hud?>(null) }
-    var boost by remember { mutableFloatStateOf(0f) }               // press-and-hold: 2f = fast (right half), 0.5f = slow (left half), 0f = off
-    var lastBoost by remember { mutableFloatStateOf(2f) }
+    // Press-and-hold changes the speed one step at a time (right half = faster, left half = slower) and the new speed STAYS
+    // until it is changed again or the video is left. These drive the little effect that shows each change.
+    var fxVisible by remember { mutableStateOf(false) }
+    var fxDir by remember { mutableIntStateOf(1) }
+    var fxRate by remember { mutableFloatStateOf(1f) }
+    var fxHold by remember { mutableStateOf(false) }
+    var fxTick by remember { mutableIntStateOf(0) }
     var zoom by remember { mutableFloatStateOf(1f) }                // two-finger zoom of the picture
     var pan by remember { mutableStateOf(Offset.Zero) }
     val playerNow by rememberUpdatedState(player)
+    fun speedStep(dir: Int) {
+        val p = playerNow
+        val cur = p.playbackParameters.speed
+        val next = if (dir > 0) (SpeedLadder.firstOrNull { it > cur + 0.01f } ?: SpeedLadder.last())
+        else (SpeedLadder.lastOrNull { it < cur - 0.01f } ?: SpeedLadder.first())
+        p.setPlaybackSpeed(next)
+        fxDir = dir; fxRate = next; fxTick++
+    }
+    LaunchedEffect(fxTick, fxHold) {
+        if (fxTick > 0) {
+            fxVisible = true
+            if (!fxHold) { delay(1200); fxVisible = false }     // stays while the finger is down, then fades out
+        }
+    }
     var speedMenu by remember { mutableStateOf(false) }
     var scrub by remember { mutableStateOf<Float?>(null) }
 
@@ -145,6 +167,7 @@ fun VideoPlayerScreen(
         }
         player.addAnalyticsListener(drops)
         val l = object : Player.Listener {
+            override fun onPlaybackParametersChanged(pp: androidx.media3.common.PlaybackParameters) { userRate = pp.speed }
             override fun onRenderedFirstFrame() { gotFrame = true }
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
             override fun onPlaybackStateChanged(state: Int) {
@@ -266,7 +289,8 @@ fun VideoPlayerScreen(
                     },
                 )
             }
-            // press and hold: the RIGHT half plays at double speed, the LEFT half at half speed - until the finger lifts
+            // press and hold: the RIGHT half speeds the video up one step, the LEFT half slows it down one step (holding on keeps
+            // stepping). The speed stays as it is when the finger lifts, and is back to normal when the video is left.
             .pointerInput(locked) {
                 if (locked) return@pointerInput
                 awaitEachGesture {
@@ -283,18 +307,21 @@ fun VideoPlayerScreen(
                         true
                     }
                     if (released != null) return@awaitEachGesture
-                    val p = playerNow
-                    val before = p.playbackParameters.speed
-                    val rate = if (down.position.x >= size.width / 2f) 2f else 0.5f
-                    p.setPlaybackSpeed(rate)
-                    boost = rate
+                    val dir = if (down.position.x >= size.width / 2f) 1 else -1
                     view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    fxHold = true
                     try {
-                        do { val ev = awaitPointerEvent() } while (ev.changes.any { it.pressed })
+                        speedStep(dir)
+                        while (true) {
+                            val up = withTimeoutOrNull(900L) {
+                                do { val ev = awaitPointerEvent() } while (ev.changes.any { it.pressed })
+                                true
+                            }
+                            if (up != null) break
+                            speedStep(dir)               // still holding: next step
+                        }
                     } finally {
-                        // back to normal when the finger lifts (and whenever the video is left)
-                        runCatching { p.setPlaybackSpeed(before) }
-                        boost = 0f
+                        fxHold = false
                     }
                 }
             }
@@ -350,13 +377,12 @@ fun VideoPlayerScreen(
             },
         )
 
-        if (boost != 0f) lastBoost = boost
         AnimatedVisibility(
-            visible = boost != 0f,
+            visible = fxVisible,
             modifier = Modifier.fillMaxSize(),
-            enter = fadeIn(tween(120)), exit = fadeOut(tween(160)),
+            enter = fadeIn(tween(120)), exit = fadeOut(tween(220)),
         ) {
-            SpeedEffect(lastBoost)
+            SpeedEffect(fxRate, fxDir)
         }
 
 
@@ -444,24 +470,27 @@ private fun ToolButton(onClick: () -> Unit, content: @Composable () -> Unit) {
 }
 
 
+private val SpeedLadder = listOf(0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f)
+
 /**
- * What you see while a press-and-hold changes the speed: a soft glow on the side that is pressed, and a pill at the top
- * with running arrows (faster) or a slow-motion icon (slower) and the speed.
+ * What you see when a press-and-hold changes the speed: a soft glow on the side that is pressed, and a pill at the top with
+ * running arrows (the direction of the change) or a slow-motion icon (when the video is now slower than normal), and the
+ * speed it is playing at now.
  */
 @Composable
-private fun SpeedEffect(rate: Float) {
-    val fast = rate > 1f
+private fun SpeedEffect(rate: Float, dir: Int) {
+    val up = dir > 0
     val t = rememberInfiniteTransition(label = "speedFx")
     val phase by t.animateFloat(0f, 3f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "phase")
     val pulse by t.animateFloat(0.55f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulse")
-    val label = if (rate == rate.toInt().toFloat()) "${rate.toInt()}x" else "${rate}x"
+    val label = (if (rate == rate.toInt().toFloat()) "${rate.toInt()}" else "$rate") + "x"
     Box(Modifier.fillMaxSize()) {
         Box(
-            Modifier.align(if (fast) Alignment.CenterEnd else Alignment.CenterStart).fillMaxHeight().width(150.dp)
+            Modifier.align(if (up) Alignment.CenterEnd else Alignment.CenterStart).fillMaxHeight().width(150.dp)
                 .graphicsLayer { alpha = pulse }
                 .background(
                     Brush.horizontalGradient(
-                        if (fast) listOf(Color.Transparent, Color.White.copy(alpha = 0.20f))
+                        if (up) listOf(Color.Transparent, Color.White.copy(alpha = 0.20f))
                         else listOf(Color(0xFF8AB4F8).copy(alpha = 0.22f), Color.Transparent),
                     ),
                 ),
@@ -471,17 +500,21 @@ private fun SpeedEffect(rate: Float) {
                 .clip(CircleShape).background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 18.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (fast) {
+            if (!up && rate < 1f) {
+                Icon(Icons.Filled.SlowMotionVideo, null, tint = Color.White.copy(alpha = pulse), modifier = Modifier.size(20.dp))
+            } else {
                 Row {
                     repeat(3) { i ->
-                        // a bright wave runs through the three arrows
-                        val d = ((phase - i) % 3f + 3f) % 3f
+                        // a bright wave runs through the three arrows, in the direction of the change
+                        val k = if (up) i else 2 - i
+                        val d = ((phase - k) % 3f + 3f) % 3f
                         val a = (1f - d / 3f).coerceIn(0.25f, 1f)
-                        Icon(Icons.Filled.ChevronRight, null, tint = Color.White.copy(alpha = a), modifier = Modifier.size(20.dp).offset(x = (-8 * i).dp))
+                        Icon(
+                            if (up) Icons.Filled.ChevronRight else Icons.Filled.ChevronLeft, null,
+                            tint = Color.White.copy(alpha = a), modifier = Modifier.size(20.dp).offset(x = (-8 * i).dp),
+                        )
                     }
                 }
-            } else {
-                Icon(Icons.Filled.SlowMotionVideo, null, tint = Color.White.copy(alpha = pulse), modifier = Modifier.size(20.dp))
             }
             Text(label, color = Color.White, style = MaterialTheme.typography.titleMedium)
         }
