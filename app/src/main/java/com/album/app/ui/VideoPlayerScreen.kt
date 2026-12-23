@@ -1,5 +1,13 @@
 package com.album.app.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.SlowMotionVideo
+import androidx.compose.ui.graphics.Brush
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
@@ -104,7 +112,8 @@ fun VideoPlayerScreen(
     var locked by remember { mutableStateOf(false) }
     var landscape by remember { mutableStateOf(false) }
     var hud by remember { mutableStateOf<Hud?>(null) }
-    var boost by remember { mutableStateOf(false) }                 // press-and-hold fast playback
+    var boost by remember { mutableFloatStateOf(0f) }               // press-and-hold: 2f = fast (right half), 0.5f = slow (left half), 0f = off
+    var lastBoost by remember { mutableFloatStateOf(2f) }
     var zoom by remember { mutableFloatStateOf(1f) }                // two-finger zoom of the picture
     var pan by remember { mutableStateOf(Offset.Zero) }
     val playerNow by rememberUpdatedState(player)
@@ -257,7 +266,7 @@ fun VideoPlayerScreen(
                     },
                 )
             }
-            // press and hold: plays at double speed until the finger lifts
+            // press and hold: the RIGHT half plays at double speed, the LEFT half at half speed - until the finger lifts
             .pointerInput(locked) {
                 if (locked) return@pointerInput
                 awaitEachGesture {
@@ -276,13 +285,16 @@ fun VideoPlayerScreen(
                     if (released != null) return@awaitEachGesture
                     val p = playerNow
                     val before = p.playbackParameters.speed
-                    p.setPlaybackSpeed(2f)
-                    boost = true
+                    val rate = if (down.position.x >= size.width / 2f) 2f else 0.5f
+                    p.setPlaybackSpeed(rate)
+                    boost = rate
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                     try {
                         do { val ev = awaitPointerEvent() } while (ev.changes.any { it.pressed })
                     } finally {
-                        p.setPlaybackSpeed(before)
-                        boost = false
+                        // back to normal when the finger lifts (and whenever the video is left)
+                        runCatching { p.setPlaybackSpeed(before) }
+                        boost = 0f
                     }
                 }
             }
@@ -338,15 +350,13 @@ fun VideoPlayerScreen(
             },
         )
 
-        if (boost) {
-            Row(
-                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 24.dp)
-                    .clip(CircleShape).background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(Icons.Filled.FastForward, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                Text("2x", color = Color.White, style = MaterialTheme.typography.titleMedium)
-            }
+        if (boost != 0f) lastBoost = boost
+        AnimatedVisibility(
+            visible = boost != 0f,
+            modifier = Modifier.fillMaxSize(),
+            enter = fadeIn(tween(120)), exit = fadeOut(tween(160)),
+        ) {
+            SpeedEffect(lastBoost)
         }
 
 
@@ -431,4 +441,49 @@ fun VideoPlayerScreen(
 @Composable
 private fun ToolButton(onClick: () -> Unit, content: @Composable () -> Unit) {
     IconButton(onClick, Modifier.size(40.dp)) { content() }
+}
+
+
+/**
+ * What you see while a press-and-hold changes the speed: a soft glow on the side that is pressed, and a pill at the top
+ * with running arrows (faster) or a slow-motion icon (slower) and the speed.
+ */
+@Composable
+private fun SpeedEffect(rate: Float) {
+    val fast = rate > 1f
+    val t = rememberInfiniteTransition(label = "speedFx")
+    val phase by t.animateFloat(0f, 3f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "phase")
+    val pulse by t.animateFloat(0.55f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulse")
+    val label = if (rate == rate.toInt().toFloat()) "${rate.toInt()}x" else "${rate}x"
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.align(if (fast) Alignment.CenterEnd else Alignment.CenterStart).fillMaxHeight().width(150.dp)
+                .graphicsLayer { alpha = pulse }
+                .background(
+                    Brush.horizontalGradient(
+                        if (fast) listOf(Color.Transparent, Color.White.copy(alpha = 0.20f))
+                        else listOf(Color(0xFF8AB4F8).copy(alpha = 0.22f), Color.Transparent),
+                    ),
+                ),
+        )
+        Row(
+            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 24.dp)
+                .clip(CircleShape).background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (fast) {
+                Row {
+                    repeat(3) { i ->
+                        // a bright wave runs through the three arrows
+                        val d = ((phase - i) % 3f + 3f) % 3f
+                        val a = (1f - d / 3f).coerceIn(0.25f, 1f)
+                        Icon(Icons.Filled.ChevronRight, null, tint = Color.White.copy(alpha = a), modifier = Modifier.size(20.dp).offset(x = (-8 * i).dp))
+                    }
+                }
+            } else {
+                Icon(Icons.Filled.SlowMotionVideo, null, tint = Color.White.copy(alpha = pulse), modifier = Modifier.size(20.dp))
+            }
+            Text(label, color = Color.White, style = MaterialTheme.typography.titleMedium)
+        }
+    }
 }
