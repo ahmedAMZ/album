@@ -170,15 +170,17 @@ class ThumbFetcher(private val ctx: Context, private val data: ThumbKey) : Fetch
         val bmp = thumbGate.withPermit { cancellableIO { signal ->
             // Read the already corrected thumbnail from persistent storage first.
             val disk = data.id != 0L
-            val full = (if (disk) ThumbnailDiskCache.read(ctx, data.id, data.size, data.modified, base, data.v, sample) else null) ?: run {
+            // Asked once, so the pixels and the file name they are stored under always agree.
+            val mirror = ExifUtil.peekMirror(ctx, data.uri, data.size.takeIf { it > 0L } ?: -1L) == true
+            val full = (if (disk) ThumbnailDiskCache.read(ctx, data.id, data.size, data.modified, base, data.v, sample, mirror) else null) ?: run {
                 val own = when {
-                    ExifUtil.peekMirror(ctx, data.uri, data.size) == true -> ExifUtil.decodeDisplay(ctx, data.uri, base)
+                    mirror -> ExifUtil.decodeDisplay(ctx, data.uri, base)
                     isFlippedImage() -> ExifUtil.decodeOriented(ctx, data.uri, base)
                     else -> null
                 }
                 val decoded = own ?: ctx.contentResolver.loadThumbnail(data.uri, Size(base, base), signal)
                 // the file is written later on the low-priority thread: it must not hold up the next thumbnail
-                if (disk) PerfGate.background { ThumbnailDiskCache.write(ctx, data.id, data.size, data.modified, base, data.v, decoded) }
+                if (disk) PerfGate.background { ThumbnailDiskCache.write(ctx, data.id, data.size, data.modified, base, data.v, decoded, mirror) }
                 decoded
             }
             full      // first time (no file yet) the 256 px picture is used as it is: the GPU scales it, no extra copy is made

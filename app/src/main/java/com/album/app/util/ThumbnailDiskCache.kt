@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
  * Persistent cache of the thumbnails the gallery shows.
  *
  * A thumbnail's file name is made only from facts the app already has in its [Media] object:
- * `id-size-modified-px.jpg`. Finding out whether a thumbnail exists is therefore one `File.isFile` call:
+ * `id-size-modified-px.jpg` (`...-px-m.jpg` when the picture has to be shown mirrored). Finding out whether a thumbnail exists is therefore one `File.isFile` call:
  * no file is opened, MediaStore is not asked anything and nothing is hashed. An edited picture has a new size / modified
  * time, so it automatically gets a new file; the old one is deleted by [prune].
  */
@@ -28,12 +28,15 @@ object ThumbnailDiskCache {
      * [v] is the in-process "picture was just changed" counter ([ImageVersion]); it is only part of the name while it is
      * above 0, i.e. between a change made by the app and the moment MediaStore reports the new modified time.
      */
-    private fun fileFor(ctx: Context, id: Long, size: Long, modified: Long, px: Int, v: Int): File =
-        File(dir(ctx), if (v > 0) "$id-$size-$modified-$px-v$v.jpg" else "$id-$size-$modified-$px.jpg")
+    private fun fileFor(ctx: Context, id: Long, size: Long, modified: Long, px: Int, v: Int, mirror: Boolean): File {
+        val m = if (mirror) "-m" else ""
+        val ver = if (v > 0) "-v$v" else ""
+        return File(dir(ctx), "$id-$size-$modified-$px$m$ver.jpg")
+    }
 
     /** True when the thumbnail is already on disk. Does not decode (or even open) anything. */
-    fun has(ctx: Context, id: Long, size: Long, modified: Long, px: Int, v: Int = 0): Boolean {
-        val f = fileFor(ctx, id, size, modified, px, v)
+    fun has(ctx: Context, id: Long, size: Long, modified: Long, px: Int, v: Int = 0, mirror: Boolean = false): Boolean {
+        val f = fileFor(ctx, id, size, modified, px, v, mirror)
         return f.isFile && f.length() > 0L
     }
 
@@ -42,8 +45,8 @@ object ThumbnailDiskCache {
      * cut from the stored 256 px file this way: no extra scaled copy). The result lives in GPU memory when possible:
      * half the Java heap use, less garbage collection and no upload to the GPU at draw time.
      */
-    fun read(ctx: Context, id: Long, size: Long, modified: Long, px: Int, v: Int = 0, sample: Int = 1): Bitmap? {
-        val f = fileFor(ctx, id, size, modified, px, v)
+    fun read(ctx: Context, id: Long, size: Long, modified: Long, px: Int, v: Int = 0, sample: Int = 1, mirror: Boolean = false): Bitmap? {
+        val f = fileFor(ctx, id, size, modified, px, v, mirror)
         if (!f.isFile || f.length() <= 0L) return null
         return try {
             val hw = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.HARDWARE }
@@ -57,8 +60,8 @@ object ThumbnailDiskCache {
         }
     }
 
-    fun write(ctx: Context, id: Long, size: Long, modified: Long, px: Int, v: Int = 0, bitmap: Bitmap) {
-        val f = fileFor(ctx, id, size, modified, px, v)
+    fun write(ctx: Context, id: Long, size: Long, modified: Long, px: Int, v: Int = 0, bitmap: Bitmap, mirror: Boolean = false) {
+        val f = fileFor(ctx, id, size, modified, px, v, mirror)
         if (f.isFile && f.length() > 0L) return
         val lock = locks.getOrPut(f.name) { Any() }
         synchronized(lock) {
@@ -92,7 +95,7 @@ object ThumbnailDiskCache {
         dir(ctx).listFiles()?.forEach { f ->
             val n = f.name
             val keep = if (n.endsWith(".jpg")) {
-                val parts = n.removeSuffix(".jpg").split('-')
+                val parts = n.removeSuffix(".jpg").removeSuffix("-m").split('-')
                 parts.size == 4 && parts.all { p -> p.isNotEmpty() && p.all { it.isDigit() } } &&
                     "${parts[0]}-${parts[1]}-${parts[2]}" in valid
             } else {
@@ -105,7 +108,6 @@ object ThumbnailDiskCache {
     /** Creates the same orientation-corrected thumbnail used by ThumbFetcher, then persists it. */
     suspend fun preload(ctx: Context, m: Media, px: Int = THUMB_PX) {
         val app = ctx.applicationContext
-        if (has(app, m.id, m.size, m.modified, px)) return
         val uri = m.uri
         val jpegLike = m.mime.contains("jpeg", true) || m.mime.contains("jpg", true) ||
             m.mime.contains("heic", true) || m.mime.contains("heif", true)
@@ -114,13 +116,13 @@ object ThumbnailDiskCache {
         if (jpegLike && ExifUtil.peekMirror(app, uri, m.size) == null) {
             runCatching { ExifUtil.needsMirror(app, uri, m.size) }
         }
-        if (has(app, m.id, m.size, m.modified, px)) return
+        val mirror = jpegLike && ExifUtil.peekMirror(app, uri, m.size) == true
+        if (has(app, m.id, m.size, m.modified, px, mirror = mirror)) return
 
         val lock = locks.getOrPut("p${m.id}-$px") { Any() }
         synchronized(lock) {
-            if (has(app, m.id, m.size, m.modified, px)) return
+            if (has(app, m.id, m.size, m.modified, px, mirror = mirror)) return
             val bmp = try {
-                val mirror = jpegLike && ExifUtil.peekMirror(app, uri, m.size) == true
                 if (m.mime.startsWith("image/", true)) {
                     val orientation = ExifUtil.orientation(app, uri)
                     when {
@@ -133,7 +135,7 @@ object ThumbnailDiskCache {
                 }
             } catch (_: Throwable) { null }
             if (bmp != null) {
-                write(app, m.id, m.size, m.modified, px, 0, bmp)
+                write(app, m.id, m.size, m.modified, px, 0, bmp, mirror)
                 bmp.recycle()
             }
         }
