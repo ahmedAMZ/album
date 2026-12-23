@@ -223,4 +223,5 @@
     <string name="vp_error_hint">The phone could not decode its format or size, even with software decoding.</string>
     <string name="vp_retry">Try again</string>
     <string name="vp_open_external">Open with another app</string>
+    <string name="video_heavy_mode">Heavy video: switched to software decoding</string>
 </resources>

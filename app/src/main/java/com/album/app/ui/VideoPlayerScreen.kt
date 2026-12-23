@@ -38,14 +38,17 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.ui.PlayerView
 import com.album.app.R
 import com.album.app.data.Media
 import com.album.app.util.PlayerFactory
+import com.album.app.util.VideoProbe
 import com.album.app.util.findActivity
 import com.album.app.util.formatDuration
 import com.album.app.util.saveJpeg
@@ -57,6 +60,7 @@ import kotlin.math.roundToInt
 
 private data class Hud(val icon: ImageVector?, val text: String)
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun VideoPlayerScreen(
     media: Media, controls: Boolean, onControls: (Boolean) -> Unit, onInfo: () -> Unit, paused: Boolean, onClose: () -> Unit,
@@ -70,7 +74,8 @@ fun VideoPlayerScreen(
 
     // level 0 = hardware decoders; if the phone's chip refuses the video the player is rebuilt with software decoders
     // first (level 1) and carries on from the same spot. [retry] rebuilds it on request.
-    var level by remember { mutableIntStateOf(0) }
+    // The video is looked at first: a video the phone's chip cannot decode starts directly with the decoder that can.
+    var level by remember(media.id) { mutableIntStateOf(VideoProbe.startLevel(ctx, media.uri, "${media.id}:${media.size}")) }
     var retry by remember { mutableIntStateOf(0) }
     var resumeAt by remember { mutableLongStateOf(-1L) }
     val player = remember(level, retry) {
@@ -92,8 +97,32 @@ fun VideoPlayerScreen(
     var speedMenu by remember { mutableStateOf(false) }
     var scrub by remember { mutableStateOf<Float?>(null) }
 
+    // Heavy videos often do not fail with an error: the chip "accepts" them and then shows nothing, or a slide show.
+    // So two watchdogs also move to the next decoder family when no picture appears, or when many frames are dropped.
+    var gotFrame by remember(player) { mutableStateOf(false) }
+    fun escalate() {
+        if (level < 2) {
+            resumeAt = player.currentPosition
+            level += 1
+            Toast.makeText(ctx, R.string.video_heavy_mode, Toast.LENGTH_SHORT).show()
+        }
+    }
+    LaunchedEffect(player) {
+        delay(4500)
+        if (!gotFrame && player.playWhenReady && player.playbackState != Player.STATE_ENDED &&
+            player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+        ) escalate()
+    }
+
     DisposableEffect(player) {
+        val drops = object : AnalyticsListener {
+            override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+                if (droppedFrames >= 40 && elapsedMs <= 4000) escalate()        // at least ~10 frames a second lost: far too slow
+            }
+        }
+        player.addAnalyticsListener(drops)
         val l = object : Player.Listener {
+            override fun onRenderedFirstFrame() { gotFrame = true }
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) { dur = player.duration.coerceAtLeast(1L) }
@@ -111,6 +140,7 @@ fun VideoPlayerScreen(
             val p = player.currentPosition
             prefs.edit().putLong(media.id.toString(), if (dur - p > 5000) p else 0L).apply()
             player.removeListener(l)
+            player.removeAnalyticsListener(drops)
             player.release()
         }
     }
