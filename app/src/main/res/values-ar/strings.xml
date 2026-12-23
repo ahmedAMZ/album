@@ -219,6 +219,7 @@
     <string name="hidden_files">الملفات المخفية (%1$d)</string>
     <string name="hidden_show_all">إظهار الكل</string>
     <string name="hidden_show_selected">إظهار (%1$d)</string>
+    <string name="delete_forever_confirm">حذف \"%1$s\" نهائياً؟ لن ينتقل إلى سلة المحذوفات ولا يمكن التراجع عن ذلك.</string>
     <string name="update_title">يوجد تحديث جديد</string>
     <string name="update_whats_new">الجديد في هذا الإصدار</string>
     <string name="update_body">إصدار Album %1$s جاهز للتثبيت (%2$s).</string>

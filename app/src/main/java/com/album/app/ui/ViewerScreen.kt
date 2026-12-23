@@ -131,6 +131,7 @@ fun ViewerScreen(
     /** Launches a consent dialog for an action that makes the current picture disappear from this list. */
     fun launchRemoving(sender: android.content.IntentSender) { pendingRemove = cur.id; launchSender(sender) }
     var menu by remember { mutableStateOf(false) }
+    var confirmForever by remember { mutableStateOf(false) }
     val view = LocalView.current
     val activity = remember { ctx.findActivity() }
     // Immersive: with the buttons hidden the status bar / navigation bar are hidden too; one tap brings everything back.
@@ -222,7 +223,7 @@ fun ViewerScreen(
                         // tap: move to the recycle bin; press and hold: delete for good (the system asks to confirm)
                         DeleteButton(
                             onTap = { launchRemoving(MediaActions.trash(ctx, listOf(cur), true)) },
-                            onHold = { launchRemoving(MediaActions.deleteForever(ctx, listOf(cur))) },
+                            onHold = { confirmForever = true },
                         )
                                         Box {
                     IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more)) }
@@ -277,6 +278,22 @@ fun ViewerScreen(
     }
 
     InfoPanel(info, cur) { info = false }
+
+    if (confirmForever) {
+        val item = cur
+        AlertDialog(
+            onDismissRequest = { confirmForever = false },
+            icon = { Icon(Icons.Outlined.DeleteForever, null, tint = MaterialTheme.colorScheme.error) },
+            title = { Text(stringResource(R.string.delete_forever)) },
+            text = { Text(stringResource(R.string.delete_forever_confirm, item.name)) },
+            confirmButton = {
+                TextButton({ confirmForever = false; launchRemoving(MediaActions.deleteForever(ctx, listOf(item))) }) {
+                    Text(stringResource(R.string.delete_forever), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton({ confirmForever = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
 
     if (renaming) {
         var text by remember(cur.id) { mutableStateOf(cur.name) }

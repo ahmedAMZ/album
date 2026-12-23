@@ -219,6 +219,7 @@
     <string name="hidden_files">Hidden files (%1$d)</string>
     <string name="hidden_show_all">Show all</string>
     <string name="hidden_show_selected">Show again (%1$d)</string>
+    <string name="delete_forever_confirm">Permanently delete \"%1$s\"? It will not go to the trash and this cannot be undone.</string>
     <string name="update_title">Update available</string>
     <string name="update_whats_new">What\'s new in this version</string>
     <string name="update_body">Album %1$s is ready to install (%2$s).</string>
