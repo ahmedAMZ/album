@@ -1,6 +1,7 @@
 package com.album.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -28,6 +29,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -70,7 +76,7 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit) {
     var showHidden by remember { mutableStateOf(false) }
     var showVault by remember { mutableStateOf(false) }
     var vaultEnabled by remember { mutableStateOf(PrivateVaultStore(ctx).isEnabled()) }
-    var patternMode by remember { mutableStateOf<String?>(null) } // setup, confirm, unlock
+    var patternMode by remember { mutableStateOf<String?>(null) } // setup, confirm, unlock, reset_verify, reset_setup, reset_confirm
     var firstPattern by remember { mutableStateOf<List<Int>>(emptyList()) }
     val hiddenFiles by vm.hiddenFiles.collectAsStateWithLifecycle()
     val hiddenFolders by vm.hiddenFolders.collectAsStateWithLifecycle()
@@ -118,6 +124,12 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit) {
                         },
                     )
                     if (vaultEnabled) {
+                        ListItem(
+                            leadingContent = { Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.primary) },
+                            headlineContent = { Text(stringResource(R.string.vault_reset_pattern)) },
+                            supportingContent = { Text(stringResource(R.string.vault_reset_pattern_body)) },
+                            modifier = Modifier.clickable { patternMode = "reset_verify" },
+                        )
                         ListItem(
                             leadingContent = { Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.primary) },
                             headlineContent = { Text(stringResource(R.string.vault_open)) },
@@ -190,12 +202,14 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit) {
         PatternDialog(mode = mode, onCancel = { patternMode = null }, onPattern = { nodes ->
             val store = PrivateVaultStore(ctx)
             when (mode) {
-                "setup" -> { firstPattern = nodes; patternMode = "confirm" }
-                "confirm" -> {
-                    if (nodes == firstPattern) { store.setPattern(nodes); patternMode = null; showVault = true }
-                    else { firstPattern = emptyList(); patternMode = "setup" }
+                "setup", "reset_setup" -> { firstPattern = nodes; patternMode = if (mode == "setup") "confirm" else "reset_confirm" }
+                "confirm", "reset_confirm" -> {
+                    if (nodes == firstPattern) { store.setPattern(nodes); patternMode = null; if (mode == "confirm") showVault = true }
+                    else { firstPattern = emptyList(); patternMode = if (mode == "confirm") "setup" else "reset_setup" }
                 }
-                "unlock" -> { if (store.checkPattern(nodes)) { patternMode = null; showVault = true } }
+                "unlock", "reset_verify" -> {
+                    if (store.checkPattern(nodes)) { if (mode == "unlock") { patternMode = null; showVault = true } else patternMode = "reset_setup" }
+                }
             }
         }) }
     found?.let { info -> UpdateDialog(info) { found = null; status = UpdateStatus.IDLE } }
@@ -328,32 +342,46 @@ private fun ChangelogPage(installed: String, onBack: () -> Unit) {
 @Composable
 private fun PatternDialog(mode: String, onCancel: () -> Unit, onPattern: (List<Int>) -> Unit) {
     var nodes by remember(mode) { mutableStateOf(emptyList<Int>()) }
+    var drawing by remember(mode) { mutableStateOf(false) }
     val title = when (mode) {
-        "setup" -> stringResource(R.string.vault_create_pattern)
-        "confirm" -> stringResource(R.string.vault_confirm_pattern)
+        "setup", "reset_setup" -> stringResource(R.string.vault_create_pattern)
+        "confirm", "reset_confirm" -> stringResource(R.string.vault_confirm_pattern)
         else -> stringResource(R.string.vault_enter_pattern)
     }
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text(title) },
-        text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.vault_pattern_hint), style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(12.dp))
-                for (r in 0..2) Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    for (c in 0..2) {
-                        val n = r * 3 + c
-                        FilledTonalButton(onClick = { if (n !in nodes) nodes = nodes + n }, modifier = Modifier.size(58.dp), contentPadding = PaddingValues(0.dp)) {
-                            Text(if (n in nodes) "${nodes.indexOf(n) + 1}" else "●")
-                        }
-                    }
+    AlertDialog(onDismissRequest = onCancel, title = { Text(title) }, text = {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(stringResource(R.string.vault_pattern_hint), style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(12.dp))
+            BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f).padding(8.dp)) {
+                val w = constraints.maxWidth.toFloat(); val h = constraints.maxHeight.toFloat()
+                fun point(i: Int) = Offset(w * ((i % 3) + 0.5f) / 3f, h * ((i / 3) + 0.5f) / 3f)
+                fun hit(pos: Offset): Int? {
+                    val radius = minOf(w, h) / 7f
+                    return (0..8).minByOrNull { (point(it) - pos).getDistance() }?.takeIf { (point(it) - pos).getDistance() <= radius }
                 }
-                Text(stringResource(R.string.vault_pattern_count, nodes.size), Modifier.padding(top = 8.dp))
+                val inactiveDot = MaterialTheme.colorScheme.onSurfaceVariant
+                Canvas(Modifier.fillMaxSize().pointerInput(mode) {
+                    detectDragGestures(onDragStart = { drawing = true; nodes = hit(it)?.let { n -> listOf(n) } ?: emptyList() },
+                        onDragEnd = { drawing = false; if (nodes.size >= 4) onPattern(nodes) },
+                        onDragCancel = { drawing = false }) { change, _ ->
+                        hit(change.position)?.let { n -> if (n !in nodes) nodes = nodes + n }
+                        change.consume()
+                    }
+                }) {
+                    val color = androidx.compose.ui.graphics.Color(0xFF4CAF50)
+                    for (i in 0..8) {
+                        val p = point(i)
+                        if (i in nodes) drawCircle(color, radius = size.minDimension / 19f, center = p)
+                        else drawCircle(inactiveDot, radius = size.minDimension / 24f, center = p, style = Stroke(width = 3.dp.toPx()))
+                    }
+                    if (nodes.size > 1) for (i in 0 until nodes.lastIndex) drawLine(color, point(nodes[i]), point(nodes[i + 1]), strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
+                }
             }
-        },
-        confirmButton = { TextButton(onClick = { if (nodes.size >= 4) onPattern(nodes) }, enabled = nodes.size >= 4) { Text(stringResource(R.string.ok)) } },
-        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } },
-    )
+            Text(stringResource(R.string.vault_pattern_count, nodes.size), Modifier.padding(top = 4.dp))
+            TextButton(onClick = { nodes = emptyList() }) { Text(stringResource(R.string.clear)) }
+        }
+    }, confirmButton = { TextButton(onClick = { if (!drawing && nodes.size >= 4) onPattern(nodes) }, enabled = nodes.size >= 4 && !drawing) { Text(stringResource(R.string.ok)) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } })
 }
 
 @Composable

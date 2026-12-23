@@ -21,6 +21,7 @@ class PrivateVaultStore(context: Context) {
     fun isEnabled() = prefs.getBoolean("enabled", false)
     fun setEnabled(value: Boolean) { prefs.edit().putBoolean("enabled", value).apply() }
     fun hasPattern() = prefs.getString("pattern_hash", null) != null && prefs.getString("pattern_salt", null) != null
+    fun clearPattern() { prefs.edit().remove("pattern_hash").remove("pattern_salt").apply() }
     fun setPattern(nodes: List<Int>) {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         prefs.edit().putString("pattern_salt", Base64.getEncoder().encodeToString(salt))

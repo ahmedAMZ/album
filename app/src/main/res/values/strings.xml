@@ -340,10 +340,12 @@
     <string name="vault_setting_body">Store selected photos and videos privately behind a pattern lock.</string>
     <string name="vault_open">Open Private Vault</string>
     <string name="vault_pattern_required">A pattern is required to access your private files.</string>
+    <string name="vault_reset_pattern">Reset pattern</string>
+    <string name="vault_reset_pattern_body">Verify your current pattern before creating a new one.</string>
     <string name="vault_create_pattern">Create pattern</string>
     <string name="vault_confirm_pattern">Confirm pattern</string>
     <string name="vault_enter_pattern">Enter pattern</string>
-    <string name="vault_pattern_hint">Tap at least four different dots in order.</string>
+    <string name="vault_pattern_hint">Draw a pattern by dragging across at least four dots.</string>
     <string name="vault_pattern_count">Selected dots: %1$d</string>
     <string name="vault_added">Moved to Private Vault</string>
     <string name="vault_move_failed">Could not move this file to Private Vault.</string>

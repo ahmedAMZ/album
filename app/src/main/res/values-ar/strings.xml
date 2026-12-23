@@ -340,10 +340,12 @@
     <string name="vault_setting_body">احفظ الصور والفيديوهات بشكل خاص خلف قفل النمط.</string>
     <string name="vault_open">فتح الخزنة الخاصة</string>
     <string name="vault_pattern_required">يلزم إدخال النمط للوصول إلى ملفاتك الخاصة.</string>
+    <string name="vault_reset_pattern">إعادة تعيين النمط</string>
+    <string name="vault_reset_pattern_body">أدخل النمط الحالي أولاً ثم أنشئ نمطاً جديداً.</string>
     <string name="vault_create_pattern">إنشاء نمط</string>
     <string name="vault_confirm_pattern">تأكيد النمط</string>
     <string name="vault_enter_pattern">أدخل النمط</string>
-    <string name="vault_pattern_hint">اضغط على أربع نقاط مختلفة على الأقل بالترتيب.</string>
+    <string name="vault_pattern_hint">ارسم النمط بالسحب عبر أربع نقاط مختلفة على الأقل.</string>
     <string name="vault_pattern_count">عدد النقاط المحددة: %1$d</string>
     <string name="vault_added">تم النقل إلى الخزنة الخاصة</string>
     <string name="vault_move_failed">تعذر نقل الملف إلى الخزنة الخاصة.</string>
