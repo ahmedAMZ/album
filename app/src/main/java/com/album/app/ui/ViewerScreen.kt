@@ -548,7 +548,7 @@ private fun ViewerPage(
             // Work out (once per picture, then remembered) whether it must be shown mirrored, in the background while the
             // open animation runs, so the big decode that follows is just a decode and does not hitch the screen.
             LaunchedEffect(m.uri, imgVer) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.album.app.util.ExifUtil.needsMirror(ctx, m.uri) }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.album.app.util.ExifUtil.needsMirror(ctx, m.uri, m.size) }
             }
             // While the open animation runs only the (already cached) thumbnail is shown - decoding a 2048px bitmap
             // in the middle of the animation is what made it stutter. The sharp version loads once it has settled.

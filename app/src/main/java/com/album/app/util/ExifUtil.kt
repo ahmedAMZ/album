@@ -123,8 +123,9 @@ object ExifUtil {
     // The decision is made once per file (it costs a thumbnail lookup) and remembered, also across app restarts.
     private val choice = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
-    private fun choiceKey(ctx: Context, uri: Uri): String {
-        val len = try {
+    /** [size] is the file length the caller already knows (Media.size): then no file has to be opened to build the key. */
+    private fun choiceKey(ctx: Context, uri: Uri, size: Long = -1L): String {
+        val len = if (size >= 0L) size else try {
             ctx.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
         } catch (_: Throwable) {
             -1L
@@ -135,8 +136,8 @@ object ExifUtil {
     private fun choicePrefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("mirror_choice", Context.MODE_PRIVATE)
 
     /** True when this picture has to be shown mirrored to look like its thumbnail. Cheap after the first call. */
-    fun needsMirror(ctx: Context, uri: Uri): Boolean {
-        val key = choiceKey(ctx, uri)
+    fun needsMirror(ctx: Context, uri: Uri, size: Long = -1L): Boolean {
+        val key = choiceKey(ctx, uri, size)
         choice[key]?.let { return it }
         val prefs = choicePrefs(ctx)
         if (prefs.contains(key)) return prefs.getBoolean(key, false).also { choice[key] = it }
@@ -151,8 +152,8 @@ object ExifUtil {
     }
 
     /** The remembered decision, or null if this picture has not been examined yet. Never does any decoding. */
-    fun peekMirror(ctx: Context, uri: Uri): Boolean? {
-        val key = choiceKey(ctx, uri)
+    fun peekMirror(ctx: Context, uri: Uri, size: Long = -1L): Boolean? {
+        val key = choiceKey(ctx, uri, size)
         choice[key]?.let { return it }
         val prefs = choicePrefs(ctx)
         return if (prefs.contains(key)) prefs.getBoolean(key, false).also { choice[key] = it } else null

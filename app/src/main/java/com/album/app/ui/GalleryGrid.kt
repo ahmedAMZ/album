@@ -59,10 +59,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.imageLoader
 import coil.request.ImageRequest
 import com.album.app.data.Media
 import com.album.app.util.ImageVersion
 import com.album.app.util.ThumbKey
+import com.album.app.util.TierState
 import com.album.app.util.formatDuration
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.runtime.snapshots.Snapshot
@@ -72,6 +74,10 @@ import kotlinx.coroutines.launch
 private class PinchJobs { var settle: Job? = null; var fade: Job? = null }
 
 const val PINCH_ANIM_MS = 320
+
+/** Scroll speed (rows per second) above which thumbnails are not requested, and below which they are again. */
+private const val FAST_ON_ROWS = 4.5f
+private const val FAST_OFF_ROWS = 2.5f
 
 /** How long the thumbnails glide to their new places after the grid re-flows to another column count. */
 internal const val SETTLE_MS = 240
@@ -155,13 +161,19 @@ fun LargeTitle(title: String, subtitle: String?, modifier: Modifier = Modifier) 
 fun Thumb(m: Media, px: Int, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop) {
     val ctx = LocalContext.current
     val v = ImageVersion.of(m.id)
-    val req = remember(m.uri, px, v) {
-        // when the size changes (other column count) keep showing the old size until the new one is ready
-        val ph = com.album.app.util.otherTierKey(ctx, m.uri, v, px)
-        ImageRequest.Builder(ctx).data(ThumbKey(m.uri, px, v)).size(px).crossfade(false)
+    val req = remember(m.uri, m.modified, px, v) {
+        // A placeholder from another size is only looked for right after the column count changed (that is the only time
+        // it is wanted); looking in the memory cache for every new cell while scrolling was wasted work on the main thread.
+        val ph = if (android.os.SystemClock.elapsedRealtime() - TierState.changedAt < 4000L)
+            com.album.app.util.otherTierKey(ctx, m.uri, v, px) else null
+        ImageRequest.Builder(ctx).data(ThumbKey(m.uri, px, v, m.id, m.size, m.modified)).size(px).crossfade(false)
             .apply { if (ph != null) placeholderMemoryCacheKey(ph) }.build()
     }
-    AsyncImage(model = req, contentDescription = null, modifier = modifier, contentScale = scale)
+    // While the grid races past, a cell that is not in memory stays empty (the cell's own background shows) and
+    // nothing is requested; it fills in as soon as the grid slows down (PerfGate.fast is read here, so it recomposes).
+    val skip = com.album.app.util.PerfGate.fast &&
+        ctx.imageLoader.memoryCache?.get(coil.memory.MemoryCache.Key(com.album.app.util.thumbCacheKey(m.uri, px, v))) == null
+    if (skip) Spacer(modifier) else AsyncImage(model = req, contentDescription = null, modifier = modifier, contentScale = scale)
 }
 
 internal fun Modifier.pinchToZoom(onStart: (Offset) -> Unit, onZoom: (Float) -> Unit, onEnd: () -> Unit): Modifier = pointerInput(Unit) {
@@ -306,7 +318,41 @@ fun GalleryGrid(
     val selecting = selected.isNotEmpty()
     // tells the background jobs (see PerfGate) when the grid is moving
     LaunchedEffect(state) { snapshotFlow { state.isScrollInProgress }.collect { com.album.app.util.PerfGate.scrolling.value = it } }
-    DisposableEffect(Unit) { onDispose { com.album.app.util.PerfGate.scrolling.value = false } }
+    DisposableEffect(Unit) { onDispose { com.album.app.util.PerfGate.scrolling.value = false; com.album.app.util.PerfGate.fast = false } }
+    // Speed of the scrolling (rows per second) from how far the first visible row moves between frames. Above FAST_ON the
+    // grid is "racing" ([PerfGate.fast]); it is calm again below FAST_OFF, when it stops, or when nothing moves any more.
+    val colsForSpeed = columns.coerceAtLeast(1)
+    LaunchedEffect(state) {
+        var lastPos = 0f
+        var lastT = 0L
+        var speed = 0f
+        var racing = false
+        fun calm() { speed = 0f; lastT = 0L; if (racing) { racing = false; com.album.app.util.PerfGate.fast = false } }
+        kotlinx.coroutines.coroutineScope {
+            launch {                                   // a jump (quick-scroll handle) ends without a "stopped" event
+                while (true) {
+                    kotlinx.coroutines.delay(100)
+                    if (racing && android.os.SystemClock.uptimeMillis() - lastT > 150L) calm()
+                }
+            }
+            snapshotFlow { Triple(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, state.isScrollInProgress) }
+                .collect { (i, o, active) ->
+                    if (!active && !racing) { lastT = 0L; return@collect }
+                    val now = android.os.SystemClock.uptimeMillis()
+                    val cell = (state.layoutInfo.visibleItemsInfo.firstOrNull()?.size?.height ?: 300).coerceAtLeast(1)
+                    val pos = i.toFloat() / colsForSpeed * cell + o
+                    if (lastT != 0L && now > lastT) {
+                        val rowsPerSec = kotlin.math.abs(pos - lastPos) / (now - lastT) * 1000f / cell
+                        speed = speed * 0.6f + rowsPerSec * 0.4f
+                        val f = if (racing) speed > FAST_OFF_ROWS else speed > FAST_ON_ROWS
+                        if (f != racing) { racing = f; com.album.app.util.PerfGate.fast = f }
+                    }
+                    lastPos = pos
+                    lastT = now
+                    if (!active) calm()
+                }
+        }
+    }
     val haptic = LocalHapticFeedback.current
     val currentSelected by rememberUpdatedState(selected)
     // 1-based position of every selected item in selection order: shown as a number instead of a tick.
@@ -362,7 +408,10 @@ fun GalleryGrid(
     val screenW = LocalContext.current.resources.displayMetrics.widthPixels
     var thumbPx by remember { mutableIntStateOf(com.album.app.util.thumbTierFor(screenW / columns.coerceAtLeast(1))) }
     LaunchedEffect(localCols, pinching) {
-        if (!pinching) thumbPx = com.album.app.util.thumbTierFor(screenW / localCols.coerceAtLeast(1))
+        if (!pinching) {
+            val t = com.album.app.util.thumbTierFor(screenW / localCols.coerceAtLeast(1))
+            if (t != thumbPx) { TierState.changedAt = android.os.SystemClock.elapsedRealtime(); thumbPx = t }
+        }
     }
     var lastLocalChange by remember { mutableLongStateOf(0L) }
     var acc by remember { mutableFloatStateOf(1f) }          // pinch factor since the last re-flow

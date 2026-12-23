@@ -38,12 +38,13 @@ class ThumbnailPreloadWorker(ctx: Context, params: WorkerParameters) : Coroutine
                 ThumbLedger.flush(ctx)                           // keep what was finished, continue later
                 return Result.retry()
             }
-            runCatching { ThumbnailDiskCache.preload(ctx, m.uri, THUMB_PX) }
+            runCatching { ThumbnailDiskCache.preload(ctx, m, THUMB_PX) }
             ThumbLedger.add(ctx, ThumbLedger.key(m))
             if (++sinceFlush >= 25) { ThumbLedger.flush(ctx); sinceFlush = 0 }
             // Yield between items so nothing else on the phone is slowed down.
             delay(12)
         }
+        ThumbnailDiskCache.prune(ctx, items)                      // thumbnails of deleted / edited pictures and the old cache format
         ThumbLedger.prune(ctx, items.mapTo(HashSet()) { ThumbLedger.key(it) })   // also writes the remaining entries
         watchForChanges(ctx, append = true)
         return Result.success()

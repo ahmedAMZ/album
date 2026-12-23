@@ -35,14 +35,14 @@ object MirrorPrep {
     }
 
     /** One picture, typically right after its thumbnail was loaded. Cheap to call repeatedly. */
-    fun enqueue(ctx: Context, uri: Uri) {
+    fun enqueue(ctx: Context, uri: Uri, size: Long = -1L) {
         if (!seen.add(uri.toString())) return
         val app = ctx.applicationContext
         scope.launch {
             PerfGate.awaitIdle()          // never while the grid is moving
             gate.withPermit {
                 runCatching {
-                    if (relevant(app.contentResolver.getType(uri))) ExifUtil.needsMirror(app, uri)
+                    if (relevant(app.contentResolver.getType(uri))) ExifUtil.needsMirror(app, uri, size)
                 }
             }
         }

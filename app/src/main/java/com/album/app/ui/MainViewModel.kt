@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -145,9 +146,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { loadTrash() }
     }
 
+    // ---- publishing a freshly loaded list ---------------------------------------------------------------------------
+    // Comparing two lists of thousands of pictures with != cost a noticeable time on the main thread. Now a small
+    // fingerprint of the list is computed on a background thread; when it is the same nothing is touched at all, and a
+    // changed list is swapped in only once the grid has stopped moving (never under a finger / fling).
+
+    private var shownMediaFp = Long.MIN_VALUE
+    private var shownTrashFp = Long.MIN_VALUE
+
+    private fun fingerprint(list: List<Media>): Long {
+        var h = list.size.toLong()
+        for (m in list) {
+            h = h * 31 + m.id
+            h = h * 31 + m.modified
+            h = h * 31 + m.size
+            h = h * 31 + m.dateTaken
+            h = h * 31 + m.bucketId
+            h = h * 31 + m.name.hashCode()
+            if (m.isFavorite) h += 7
+        }
+        return h
+    }
+
+    private suspend fun publishMedia(list: List<Media>) {
+        val fp = withContext(Dispatchers.Default) { fingerprint(list) }
+        if (fp == shownMediaFp) return
+        com.album.app.util.PerfGate.awaitIdle()
+        withContext(Dispatchers.Default) { rawMedia.value = list }
+        shownMediaFp = fp
+    }
+
+    private suspend fun publishTrash(list: List<Media>) {
+        val fp = withContext(Dispatchers.Default) { fingerprint(list) }
+        if (fp == shownTrashFp) return
+        com.album.app.util.PerfGate.awaitIdle()
+        withContext(Dispatchers.Default) { trash.value = list }
+        shownTrashFp = fp
+    }
+
     private suspend fun loadTrash() {
-        val t = repo.loadProgressive(true) { fast -> if (fast != trash.value) trash.value = fast }
-        if (t != null && t != trash.value) trash.value = t
+        val t = repo.loadProgressive(true) { fast -> publishTrash(fast) }
+        if (t != null) publishTrash(t)
     }
 
     fun refresh() {
@@ -156,10 +195,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // One query. The list is shown at once (cached dates); EXIF / video dates are read only for items that are
             // new, and the list is published a second time only if that really changed something.
             val refined = repo.loadProgressive(false) { fast ->
-                if (fast != rawMedia.value) rawMedia.value = fast
+                publishMedia(fast)
                 loaded.value = true
             }
-            if (refined != null && refined != rawMedia.value) rawMedia.value = refined
+            if (refined != null) publishMedia(refined)
             if (trashWanted) loadTrash()
             if (placeMode.value !is PlaceMode.Off) { placeJob?.cancel(); scanPlaces() }
         }
