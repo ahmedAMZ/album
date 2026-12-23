@@ -2,6 +2,9 @@ package com.album.app.util
 
 import android.app.ActivityManager
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -19,6 +22,13 @@ import java.util.concurrent.Executors
 object PerfGate {
     /** True while a grid is scrolling. */
     val scrolling = MutableStateFlow(false)
+
+    /**
+     * True while a grid is racing past (a fling): nobody can see thumbnails at that speed, so cells that are not already
+     * in memory only show their plain background and the thumbnails are requested when the grid slows down.
+     * A Compose state, so the cells that were left empty come back to life by themselves.
+     */
+    var fast by mutableStateOf(false)
 
     @Volatile var lowEnd = false
         private set

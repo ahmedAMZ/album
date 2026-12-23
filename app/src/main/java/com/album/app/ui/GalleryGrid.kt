@@ -4,6 +4,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -70,9 +73,32 @@ import androidx.compose.runtime.snapshots.Snapshot
 import kotlin.math.hypot
 import kotlinx.coroutines.launch
 
+/**
+ * Adapts fling distance to the velocity of the user's finger.
+ * Slow gestures retain the platform's precise default feel; fast gestures get a modest,
+ * smoothly ramped boost so long galleries are quicker to browse without abrupt jumps.
+ */
+private class AdaptiveFlingBehavior(
+    private val delegate: FlingBehavior,
+    private val density: Float,
+) : FlingBehavior {
+    override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+        val speedDpPerSecond = kotlin.math.abs(initialVelocity) / density.coerceAtLeast(0.1f)
+        val progress = ((speedDpPerSecond - 900f) / (6500f - 900f)).coerceIn(0f, 1f)
+        val eased = progress * progress * (3f - 2f * progress)
+        val multiplier = 1f + 0.32f * eased
+        val remaining = with(delegate) { performFling(initialVelocity * multiplier) }
+        return remaining / multiplier
+    }
+}
+
 private class PinchJobs { var settle: Job? = null; var fade: Job? = null }
 
 const val PINCH_ANIM_MS = 320
+
+/** Scroll-speed thresholds used only for fast-scroll telemetry; thumbnails are always requested. */
+private const val FAST_ON_ROWS = 4.5f
+private const val FAST_OFF_ROWS = 2.5f
 
 /** How long the thumbnails glide to their new places after the grid re-flows to another column count. */
 internal const val SETTLE_MS = 240
@@ -309,11 +335,62 @@ fun GalleryGrid(
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val platformFling = ScrollableDefaults.flingBehavior()
+    val adaptiveFling = remember(platformFling, density) {
+        AdaptiveFlingBehavior(platformFling, density.density)
+    }
     val selecting = selected.isNotEmpty()
-    // Track only whether the grid is actively moving, for background maintenance jobs.
-    // No velocity sampling, thresholds, or fast-scroll mode are used.
+    // tells the background jobs (see PerfGate) when the grid is moving
     LaunchedEffect(state) { snapshotFlow { state.isScrollInProgress }.collect { com.album.app.util.PerfGate.scrolling.value = it } }
-    DisposableEffect(Unit) { onDispose { com.album.app.util.PerfGate.scrolling.value = false } }
+    DisposableEffect(Unit) { onDispose { com.album.app.util.PerfGate.scrolling.value = false; com.album.app.util.PerfGate.fast = false } }
+    // Speed of the scrolling (rows per second). This is now telemetry only: thumbnails are never
+    // withheld based on velocity. The expiry watcher also clears the flag after abrupt quick-scroll jumps.
+    val colsForSpeed = columns.coerceAtLeast(1)
+    LaunchedEffect(state) {
+        var lastPos = 0f
+        var lastT = 0L
+        var speed = 0f
+        var racing = false
+        fun calm() {
+            speed = 0f
+            lastT = 0L
+            if (racing) {
+                racing = false
+                com.album.app.util.PerfGate.fast = false
+            }
+        }
+        kotlinx.coroutines.coroutineScope {
+            launch {
+                while (true) {
+                    kotlinx.coroutines.delay(80)
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (racing && lastT != 0L && now - lastT > 220L) calm()
+                }
+            }
+            snapshotFlow { Triple(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, state.isScrollInProgress) }
+                .collect { (i, o, active) ->
+                    val now = android.os.SystemClock.uptimeMillis()
+                    val cell = (state.layoutInfo.visibleItemsInfo.firstOrNull()?.size?.height ?: 300).coerceAtLeast(1)
+                    val pos = i.toFloat() / colsForSpeed * cell + o
+                    val moved = lastT != 0L && pos != lastPos
+                    if (moved && now > lastT) {
+                        val rowsPerSec = kotlin.math.abs(pos - lastPos) / (now - lastT) * 1000f / cell
+                        speed = speed * 0.6f + rowsPerSec * 0.4f
+                        val f = if (racing) speed > FAST_OFF_ROWS else speed > FAST_ON_ROWS
+                        if (f != racing) {
+                            racing = f
+                            com.album.app.util.PerfGate.fast = f
+                        }
+                    }
+                    lastPos = pos
+                    if (moved || active) lastT = now
+                    if (!active && !racing) {
+                        speed = 0f
+                        lastT = 0L
+                    }
+                }
+        }
+    }
     val haptic = LocalHapticFeedback.current
     val currentSelected by rememberUpdatedState(selected)
     // 1-based position of every selected item in selection order: shown as a number instead of a tick.
@@ -458,6 +535,7 @@ fun GalleryGrid(
     LazyVerticalGrid(
         columns = GridCells.Fixed(localCols),
         state = state,
+        flingBehavior = adaptiveFling,
         contentPadding = padding,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
