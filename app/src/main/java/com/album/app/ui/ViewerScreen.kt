@@ -104,6 +104,12 @@ fun ViewerScreen(
     var chrome by remember { mutableStateOf(false) }   // first open: only the photo / video
     var info by remember { mutableStateOf(false) }
     val cur = items[pager.currentPage.coerceIn(0, items.lastIndex)]
+    // The first time a picture / video is opened: the gestures it understands.
+    LaunchedEffect(ready, pager.settledPage, cur.isVideo, req.trash) {
+        if (!ready || req.trash) return@LaunchedEffect
+        delay(1400)
+        Tips.request(ctx, if (cur.isVideo) "view_video" else "view_image")
+    }
     // Background: small previews of the neighbouring pictures, so swiping to them shows the right picture at once.
     LaunchedEffect(pager.settledPage, items.size) {
         for (d in intArrayOf(1, -1)) {
@@ -113,19 +119,21 @@ fun ViewerScreen(
     }
     val scope = rememberCoroutineScope()
     var pendingRemove by remember { mutableStateOf<Long?>(null) }
+    /** Glide to the next picture first (the previous one if this was the last), then drop [id] from the pager. */
+    fun removeAndAdvance(id: Long, after: () -> Unit = {}) {
+        scope.launch {
+            val idx = items.indexOfFirst { it.id == id }
+            if (idx in 0 until items.lastIndex && pager.currentPage == idx) {
+                try { pager.animateScrollToPage(idx + 1) } catch (_: Exception) {}
+            }
+            removed = removed + id
+            after()
+        }
+    }
     val launchSender = rememberIntentSenderLauncher {
         val id = pendingRemove
         pendingRemove = null
-        if (id != null) {
-            // Glide to the next picture first (previous one if this was the last), then drop the deleted one from the pager.
-            scope.launch {
-                val idx = items.indexOfFirst { it.id == id }
-                if (idx in 0 until items.lastIndex && pager.currentPage == idx) {
-                    try { pager.animateScrollToPage(idx + 1) } catch (_: Exception) {}
-                }
-                removed = removed + id
-            }
-        }
+        if (id != null) removeAndAdvance(id)
         vm.refresh()
     }
     /** Launches a consent dialog for an action that makes the current picture disappear from this list. */
@@ -220,9 +228,21 @@ fun ViewerScreen(
                             launchSender(MediaActions.favorite(ctx, listOf(cur), !cur.isFavorite))
                         }
                         BarButton(Icons.Outlined.Edit, R.string.edit) { onEdit(cur) }
+                        // hide from the gallery: the next picture appears (it is hidden once the glide is over, so nothing jumps)
+                        BarButton(Icons.Outlined.VisibilityOff, R.string.hide) {
+                            val id = cur.id
+                            scope.launch { delay(700); Tips.request(ctx, "hide", urgent = true) }
+                            removeAndAdvance(id) {
+                                vm.hideMedia(id)
+                                Toast.makeText(ctx, R.string.hidden_one, Toast.LENGTH_SHORT).show()
+                            }
+                        }
                         // tap: move to the recycle bin; press and hold: delete for good (the system asks to confirm)
                         DeleteButton(
-                            onTap = { launchRemoving(MediaActions.trash(ctx, listOf(cur), true)) },
+                            onTap = {
+                                launchRemoving(MediaActions.trash(ctx, listOf(cur), true))
+                                scope.launch { delay(900); Tips.request(ctx, "delete", urgent = true) }     // explains tap vs press-and-hold
+                            },
                             onHold = { confirmForever = true },
                         )
                                         Box {
@@ -267,14 +287,6 @@ fun ViewerScreen(
                 }
             }
         }
-
-        // one occasional "did you know" card, above the bottom bar
-        TipHost(
-            where = if (cur.isVideo) Tips.Where.VIDEO else Tips.Where.IMAGE,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp)
-                .padding(bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + 110.dp),
-            enabled = !info && transfer == null,
-        )
     }
 
     InfoPanel(info, cur) { info = false }

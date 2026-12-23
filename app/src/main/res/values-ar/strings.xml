@@ -238,26 +238,6 @@
     <string name="video_heavy_mode">فيديو ثقيل: تم التبديل إلى فك التشفير بالبرنامج</string>
     <string name="tip_label">نصيحة</string>
     <string name="tip_got_it">فهمت</string>
-    <string name="tip_pinch_title">غيّر حجم الشبكة</string>
-    <string name="tip_pinch_body">اقرص بإصبعين للداخل أو للخارج لعرض صور أكثر أو أقل في الصف.</string>
-    <string name="tip_select_title">حدّد عدة صور دفعة واحدة</string>
-    <string name="tip_select_body">اضغط مطولاً على صورة، ثم مرّر إصبعك على باقي الصور لتحديدها كلها.</string>
-    <string name="tip_fastscroll_title">تنقّل بسرعة في مكتبتك</string>
-    <string name="tip_fastscroll_body">أثناء التمرير، اسحب المقبض على الجانب للتنقل السريع، وسيظهر لك التاريخ الذي تمر عليه.</string>
-    <string name="tip_sort_title">التجميع والترتيب</string>
-    <string name="tip_sort_body">من زر الترتيب يمكنك التجميع حسب اليوم أو الشهر أو السنة أو المكان، والتصفية حسب مكان التقاط الصورة.</string>
-    <string name="tip_folder_title">تحكّم في المجلدات كاملة</string>
-    <string name="tip_folder_body">اضغط مطولاً على مجلد لنقله أو نسخه أو إعادة تسميته أو حذفه من الشريط السفلي.</string>
-    <string name="tip_zoom_title">التكبير</string>
-    <string name="tip_zoom_body">انقر مرتين للتكبير والتصغير، أو اقرص بإصبعين للتحكم في المقدار.</string>
-    <string name="tip_rotate_title">التدوير بإصبعين</string>
-    <string name="tip_rotate_body">أدر الصورة بإصبعين، ويتم حفظ التدوير الجديد تلقائياً.</string>
-    <string name="tip_details_title">اعرض التفاصيل</string>
-    <string name="tip_details_body">اسحب الصورة لأعلى لعرض الكاميرا والموقع والحجم والمجلد.</string>
-    <string name="tip_more_title">المزيد من الخيارات</string>
-    <string name="tip_more_body">زر ⋮ فيه إعادة التسمية والنقل والنسخ والفتح بتطبيق آخر والضبط كخلفية والعرض على الخريطة.</string>
-    <string name="tip_video_title">إيماءات الفيديو</string>
-    <string name="tip_video_body">اسحب على الجانب الأيسر للتحكم في السطوع وعلى الأيمن للصوت، واسحب لأسفل في المنتصف للإغلاق.</string>
     <string name="tip_stop">إيقاف النصائح</string>
     <string name="tips_setting_title">إظهار النصائح</string>
     <string name="tips_setting_body">بطاقات تظهر من حين لآخر لتوضيح استخدام التطبيق. أوقفها لمنع ظهورها نهائياً.</string>
@@ -325,4 +305,23 @@
         <item>التجميع حسب اليوم أو الشهر أو السنة، وسلة محذوفات مع الاستعادة.</item>
         <item>محرر صور بالفلاتر والقص والرسم والنص.</item>
     </string-array>
+    <string name="hidden_one">تم الإخفاء من المعرض</string>
+    <string name="tip_view_image_title">إيماءات الصورة</string>
+    <string name="tip_view_image_body">• نقرة واحدة: إظهار الأزرار أو إخفاؤها\n• نقرتان: تكبير وتصغير\n• القرص بإصبعين: تكبير بأي مقدار\n• الإدارة بإصبعين: تدوير الصورة ويُحفظ تلقائياً\n• السحب لأعلى: التفاصيل والكاميرا والموقع\n• السحب لأسفل: إغلاق\n• السحب يميناً ويساراً: الصورة التالية أو السابقة</string>
+    <string name="tip_view_video_title">أزرار الفيديو وإيماءاته</string>
+    <string name="tip_view_video_body">• نقرة واحدة: إظهار أزرار التحكم\n• الانزلاق لأعلى أو لأسفل على الجانب الأيسر: السطوع\n• الانزلاق لأعلى أو لأسفل على الجانب الأيمن: الصوت\n• السحب لأسفل في المنتصف: إغلاق\n• الشريط الصغير أسفل العنوان: التقاط صورة، تدوير الشاشة، السرعة، قفل اللمس</string>
+    <string name="tip_delete_title">طريقتان للحذف</string>
+    <string name="tip_delete_body">• نقرة واحدة: تنتقل الصورة إلى سلة المحذوفات ويمكنك استعادتها\n• ضغطة طويلة: حذف نهائي بعد التأكيد\n• عناصر السلة تُحذف تلقائياً بعد 30 يوماً</string>
+    <string name="tip_hide_title">الصور المخفية</string>
+    <string name="tip_hide_body">تم إخفاء الصورة من المعرض، وهي غير محذوفة.\nلإظهارها مرة أخرى افتح الإعدادات واختر العناصر المخفية.</string>
+    <string name="tip_select_items_title">تحديد الصور</string>
+    <string name="tip_select_items_body">• اضغط على صور أخرى لإضافتها، وتظهر أرقام الترتيب\n• مرّر إصبعك على الصور لتحديد مجموعة متتالية\n• الشريط السفلي: مشاركة، نسخ، نقل، تدوير، إخفاء، حذف</string>
+    <string name="tip_select_folders_title">خيارات المجلدات</string>
+    <string name="tip_select_folders_body">• نسخ المجلد كاملاً أو نقله\n• إعادة التسمية (مجلد واحد في كل مرة)\n• إخفاؤه من المعرض\n• الحذف: تنتقل كل صوره إلى سلة المحذوفات</string>
+    <string name="tip_grid_title">تصفح أسرع</string>
+    <string name="tip_grid_body">• اسحب المقبض على الجانب للتنقل بين التواريخ\n• اقرص بإصبعين لتغيير عدد الأعمدة\n• اضغط مطولاً على صورة لبدء التحديد</string>
+    <string name="tip_sort_title">الترتيب والتجميع</string>
+    <string name="tip_sort_body">• التجميع حسب اليوم أو الشهر أو السنة\n• الترتيب حسب التاريخ أو المجلد\n• التجميع حسب المكان، ثم اختيار مكان واحد لعرض صوره فقط</string>
+    <string name="tip_trash_title">سلة المحذوفات</string>
+    <string name="tip_trash_body">• افتح صورة لاستعادتها أو حذفها نهائياً\n• اضغط مطولاً لتحديد عدة عناصر\n• زر التفريغ يحذف كل شيء\n• تُحذف العناصر تلقائياً بعد 30 يوماً</string>
 </resources>

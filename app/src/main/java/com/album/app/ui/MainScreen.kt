@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.album.app.R
 import com.album.app.data.*
 import com.album.app.util.rememberIntentSenderLauncher
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -408,12 +409,26 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
             }
         }
 
-        // one occasional "did you know" card, above the navigation bar
-        TipHost(
-            where = if (page == 2) Tips.Where.FOLDERS else Tips.Where.GRID,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp).padding(bottom = bottomInset + 100.dp),
-            enabled = !selecting && transferMove == null && !st.showSettings,
-        )
+        // ---- tips that explain a feature at the moment it is used ----
+        val anyItems = selected.isNotEmpty()
+        LaunchedEffect(anyItems, selectingFolders) {
+            if (selectingFolders) { kotlinx.coroutines.delay(500); Tips.request(ctx, "select_folders", urgent = true) }
+            else if (anyItems && folder?.trash != true) { kotlinx.coroutines.delay(500); Tips.request(ctx, "select_items", urgent = true) }
+        }
+        LaunchedEffect(folder?.trash) {
+            if (folder?.trash == true) { kotlinx.coroutines.delay(700); Tips.request(ctx, "trash", urgent = true) }
+        }
+        var sortUsed by remember { mutableStateOf(false) }
+        LaunchedEffect(st.showDisplay) {
+            if (st.showDisplay) sortUsed = true
+            else if (sortUsed) { kotlinx.coroutines.delay(400); Tips.request(ctx, "sort", urgent = true) }   // after the sheet closes
+        }
+        LaunchedEffect(page) {
+            val g = when (page) { 0 -> st.allGrid; 1 -> st.videoGrid; 3 -> st.favGrid; else -> null } ?: return@LaunchedEffect
+            snapshotFlow { g.isScrollInProgress }.first { it }          // the first time the user scrolls this page
+            kotlinx.coroutines.delay(2000)
+            Tips.request(ctx, "grid_scroll")
+        }
 
         // ---- Settings: its own full screen, above everything ----
         AnimatedVisibility(

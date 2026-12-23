@@ -1,6 +1,7 @@
 package com.album.app.ui
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,87 +27,81 @@ import com.album.app.R
 import kotlinx.coroutines.delay
 
 /**
- * Small "did you know" cards that teach one feature at a time.
- *  - every tip is shown ONCE, ever (remembered);
- *  - never during the first launches, at most one per session, and at least [GAP_MS] between two tips,
- *    so they stay occasional and never feel like nagging;
- *  - a tip belongs to the screen where the feature is used, and waits a moment after the screen appears.
+ * "Did you know" cards that appear WHEN the user uses a feature and explain everything that feature can do
+ * (for example: the first time a picture is deleted, the card explains tap = Trash, press and hold = delete for good).
+ *
+ *  - every tip is shown once, ever (remembered), and the whole thing can be switched off in Settings or from the card;
+ *  - a tip about something the user is doing right now ("urgent") replaces whatever card is showing;
+ *    a general tip (opening a picture, scrolling) waits its turn and never follows another card too closely.
  */
 object Tips {
-    enum class Where { GRID, FOLDERS, IMAGE, VIDEO }
+    class Tip(val id: String, val icon: ImageVector, val title: Int, val body: Int)
 
-    class Tip(val id: String, val where: Where, val icon: ImageVector, val title: Int, val body: Int)
+    private val all = listOf(
+        Tip("view_image", Icons.Outlined.Gesture, R.string.tip_view_image_title, R.string.tip_view_image_body),
+        Tip("view_video", Icons.Outlined.PlayCircle, R.string.tip_view_video_title, R.string.tip_view_video_body),
+        Tip("delete", Icons.Outlined.Delete, R.string.tip_delete_title, R.string.tip_delete_body),
+        Tip("hide", Icons.Outlined.VisibilityOff, R.string.tip_hide_title, R.string.tip_hide_body),
+        Tip("select_items", Icons.Outlined.TaskAlt, R.string.tip_select_items_title, R.string.tip_select_items_body),
+        Tip("select_folders", Icons.Outlined.FolderOpen, R.string.tip_select_folders_title, R.string.tip_select_folders_body),
+        Tip("grid_scroll", Icons.Outlined.UnfoldMore, R.string.tip_grid_title, R.string.tip_grid_body),
+        Tip("sort", Icons.Outlined.Tune, R.string.tip_sort_title, R.string.tip_sort_body),
+        Tip("trash", Icons.Outlined.DeleteSweep, R.string.tip_trash_title, R.string.tip_trash_body),
+    ).associateBy { it.id }
 
-    val all = listOf(
-        Tip("grid_pinch", Where.GRID, Icons.Outlined.ZoomIn, R.string.tip_pinch_title, R.string.tip_pinch_body),
-        Tip("grid_select", Where.GRID, Icons.Outlined.TouchApp, R.string.tip_select_title, R.string.tip_select_body),
-        Tip("grid_fastscroll", Where.GRID, Icons.Outlined.UnfoldMore, R.string.tip_fastscroll_title, R.string.tip_fastscroll_body),
-        Tip("grid_sort", Where.GRID, Icons.Outlined.Tune, R.string.tip_sort_title, R.string.tip_sort_body),
-        Tip("folders_long", Where.FOLDERS, Icons.Outlined.FolderOpen, R.string.tip_folder_title, R.string.tip_folder_body),
-        Tip("image_zoom", Where.IMAGE, Icons.Outlined.ZoomOutMap, R.string.tip_zoom_title, R.string.tip_zoom_body),
-        Tip("image_rotate", Where.IMAGE, Icons.Outlined.RotateRight, R.string.tip_rotate_title, R.string.tip_rotate_body),
-        Tip("image_details", Where.IMAGE, Icons.Outlined.Info, R.string.tip_details_title, R.string.tip_details_body),
-        Tip("image_more", Where.IMAGE, Icons.Outlined.MoreVert, R.string.tip_more_title, R.string.tip_more_body),
-        Tip("video_gestures", Where.VIDEO, Icons.Outlined.Brightness6, R.string.tip_video_title, R.string.tip_video_body),
-    )
+    private const val MIN_GAP_MS = 25_000L
 
-    private const val GAP_MS = 3L * 60 * 60 * 1000          // at least 3 hours between two tips
-    private const val FIRST_TIP_AT_LAUNCH = 2               // the first launches are left alone (welcome page, permissions)
-    @Volatile private var shownThisSession = false
+    /** The card on screen right now (observed by [TipHost]). */
+    var current by mutableStateOf<Tip?>(null)
+        private set
+    private var lastShownAt = 0L
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("tips", Context.MODE_PRIVATE)
 
-    fun countLaunch(ctx: Context) {
-        val p = prefs(ctx)
-        p.edit().putInt("launches", p.getInt("launches", 0) + 1).apply()
-    }
-
-    /** Tips can be stopped for good from the card itself, or switched on / off in the display options. */
+    /** Tips can be stopped for good from the card itself, or switched on / off in Settings. */
     fun isEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean("enabled", true)
-    fun setEnabled(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("enabled", on).apply() }
+    fun setEnabled(ctx: Context, on: Boolean) {
+        prefs(ctx).edit().putBoolean("enabled", on).apply()
+        if (!on) current = null
+    }
 
-    fun next(ctx: Context, where: Where): Tip? {
-        if (!isEnabled(ctx) || shownThisSession) return null
+    /** Shows tip [id] if the user has not seen it yet. Returns whether it was shown. */
+    fun request(ctx: Context, id: String, urgent: Boolean = false): Boolean {
+        if (!isEnabled(ctx)) return false
+        val tip = all[id] ?: return false
         val p = prefs(ctx)
-        if (p.getInt("launches", 0) < FIRST_TIP_AT_LAUNCH) return null
-        if (System.currentTimeMillis() - p.getLong("last", 0L) < GAP_MS) return null
         val seen = p.getStringSet("seen", emptySet()) ?: emptySet()
-        return all.firstOrNull { it.where == where && it.id !in seen }
+        if (id in seen) return false
+        val now = SystemClock.elapsedRealtime()
+        if (!urgent && (current != null || now - lastShownAt < MIN_GAP_MS)) return false
+        p.edit().putStringSet("seen", HashSet(seen).apply { add(id) }).apply()
+        lastShownAt = now
+        current = tip
+        return true
     }
 
-    fun markShown(ctx: Context, tip: Tip) {
-        shownThisSession = true
-        val p = prefs(ctx)
-        val seen = HashSet(p.getStringSet("seen", emptySet()) ?: emptySet()).apply { add(tip.id) }
-        p.edit().putStringSet("seen", seen).putLong("last", System.currentTimeMillis()).apply()
-    }
+    fun dismiss() { current = null }
 }
 
-/** Shows the next unseen tip for [where] (if the rules allow one), then fades it away on its own after a while. */
+/** The single place where tip cards are drawn (above everything, over the bottom bar). */
 @Composable
-fun TipHost(where: Tips.Where, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun TipHost(modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
-    var tip by remember { mutableStateOf<Tips.Tip?>(null) }
-    var visible by remember { mutableStateOf(false) }
-
-    LaunchedEffect(where, enabled) {
-        visible = false
-        if (!enabled) return@LaunchedEffect
-        delay(2500)                                   // let the screen settle first
-        val t = Tips.next(ctx, where) ?: return@LaunchedEffect
-        tip = t
-        Tips.markShown(ctx, t)
-        visible = true
-        delay(15_000)
-        visible = false
+    val tip = Tips.current
+    var last by remember { mutableStateOf<Tips.Tip?>(null) }      // keeps the text while the card fades out
+    if (tip != null) last = tip
+    LaunchedEffect(tip) {
+        if (tip != null) {
+            delay(20_000)
+            if (Tips.current === tip) Tips.dismiss()
+        }
     }
-
     AnimatedVisibility(
-        visible = visible && enabled, modifier = modifier,
+        visible = tip != null, modifier = modifier,
         enter = fadeIn() + slideInVertically { it / 2 },
         exit = fadeOut() + slideOutVertically { it / 2 },
     ) {
-        tip?.let { TipCard(it, onStop = { Tips.setEnabled(ctx, false); visible = false }) { visible = false } }
+        last?.let { TipCard(it, onStop = { Tips.setEnabled(ctx, false) }) { Tips.dismiss() } }
     }
 }
 
@@ -127,7 +122,7 @@ private fun TipCard(tip: Tips.Tip, onStop: () -> Unit, onDismiss: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.tip_label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 Text(stringResource(tip.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(stringResource(tip.body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onStop) { Text(stringResource(R.string.tip_stop), color = MaterialTheme.colorScheme.onSurfaceVariant) }

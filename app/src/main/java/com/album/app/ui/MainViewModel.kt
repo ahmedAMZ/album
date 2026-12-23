@@ -40,6 +40,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .sortedBy { it.name.lowercase() }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    /** Hides one picture (from the viewer). */
+    fun hideMedia(id: Long) { hidden.hideMedia(listOf(id)) }
     fun hideSelected() { hidden.hideMedia(selected.value); selected.value = emptySet() }
     fun hideSelectedFolders() { hidden.hideFolders(selectedFolders.value); selectedFolders.value = emptySet() }
     fun showHidden(files: Collection<Long>, folders: Collection<Long>) { hidden.showMedia(files); hidden.showFolders(folders) }

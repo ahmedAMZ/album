@@ -238,26 +238,6 @@
     <string name="video_heavy_mode">Heavy video: switched to software decoding</string>
     <string name="tip_label">Tip</string>
     <string name="tip_got_it">Got it</string>
-    <string name="tip_pinch_title">Change the grid size</string>
-    <string name="tip_pinch_body">Pinch in or out with two fingers to show more or fewer pictures per row.</string>
-    <string name="tip_select_title">Select many at once</string>
-    <string name="tip_select_body">Long-press a picture, then slide your finger over the others to select them all.</string>
-    <string name="tip_fastscroll_title">Jump through your library</string>
-    <string name="tip_fastscroll_body">While scrolling, drag the handle on the edge to move fast. It shows the date you are passing.</string>
-    <string name="tip_sort_title">Group and sort</string>
-    <string name="tip_sort_body">Use the sort button to group by day, month, year or place, and to filter by where a photo was taken.</string>
-    <string name="tip_folder_title">Manage whole folders</string>
-    <string name="tip_folder_body">Long-press a folder to move, copy, rename or delete it from the bar at the bottom.</string>
-    <string name="tip_zoom_title">Zoom in</string>
-    <string name="tip_zoom_body">Double-tap to zoom in and out, or pinch for the exact amount.</string>
-    <string name="tip_rotate_title">Rotate with two fingers</string>
-    <string name="tip_rotate_body">Twist the picture with two fingers. The new rotation is saved automatically.</string>
-    <string name="tip_details_title">See the details</string>
-    <string name="tip_details_body">Swipe up on a picture to see the camera, location, size and folder.</string>
-    <string name="tip_more_title">More actions</string>
-    <string name="tip_more_body">The ⋮ button has rename, move, copy, open with, set as wallpaper and show on map.</string>
-    <string name="tip_video_title">Video gestures</string>
-    <string name="tip_video_body">Slide on the left side for brightness and on the right side for volume. Swipe down in the middle to close.</string>
     <string name="tip_stop">Stop tips</string>
     <string name="tips_setting_title">Show tips</string>
     <string name="tips_setting_body">Occasional cards that explain how to use the app. Switch off to stop them for good.</string>
@@ -325,4 +305,23 @@
         <item>Grouping by day, month or year, and a trash with restore.</item>
         <item>A photo editor with filters, crop, drawing and text.</item>
     </string-array>
+    <string name="hidden_one">Hidden from the gallery</string>
+    <string name="tip_view_image_title">Picture gestures</string>
+    <string name="tip_view_image_body">• Tap: show or hide the buttons\n• Double-tap: zoom in and out\n• Pinch: zoom by any amount\n• Twist with two fingers: rotate (saved automatically)\n• Swipe up: details, camera and location\n• Swipe down: close\n• Swipe sideways: next or previous</string>
+    <string name="tip_view_video_title">Video controls and gestures</string>
+    <string name="tip_view_video_body">• Tap: show the controls\n• Slide up or down on the left side: brightness\n• Slide up or down on the right side: volume\n• Swipe down in the middle: close\n• The small bar below the title: screenshot, rotate the screen, speed and touch lock</string>
+    <string name="tip_delete_title">Two ways to delete</string>
+    <string name="tip_delete_body">• One tap: moves the picture to the Trash, where you can restore it\n• Press and hold: deletes it for good, after you confirm\n• Items in the Trash are deleted automatically after 30 days</string>
+    <string name="tip_hide_title">Hidden pictures</string>
+    <string name="tip_hide_body">The picture is hidden from the gallery, not deleted.\nTo show it again, open Settings and choose Hidden items.</string>
+    <string name="tip_select_items_title">Selecting pictures</string>
+    <string name="tip_select_items_body">• Tap more pictures to add them. Numbers show the order\n• Slide your finger over pictures to select a range\n• The bar at the bottom: share, copy, move, rotate, hide and delete</string>
+    <string name="tip_select_folders_title">Folder actions</string>
+    <string name="tip_select_folders_body">• Copy or move the whole folder\n• Rename it (one folder at a time)\n• Hide it from the gallery\n• Delete: all its pictures go to the Trash</string>
+    <string name="tip_grid_title">Browse faster</string>
+    <string name="tip_grid_body">• Drag the handle on the edge to jump through dates\n• Pinch with two fingers to change the number of columns\n• Long-press a picture to start selecting</string>
+    <string name="tip_sort_title">Sort and group</string>
+    <string name="tip_sort_body">• Group by day, month or year\n• Sort by date or by folder\n• Group by place, then pick one place to see only its pictures</string>
+    <string name="tip_trash_title">The Trash</string>
+    <string name="tip_trash_body">• Open a picture to restore it or delete it for good\n• Long-press to select several at once\n• The empty button deletes everything\n• Items are deleted automatically after 30 days</string>
 </resources>
