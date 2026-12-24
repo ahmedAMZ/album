@@ -33,6 +33,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.album.app.R
+import com.album.app.data.Vault
+import com.album.app.util.VaultBiometric
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Shield
 import com.album.app.util.UpdateChecker
 import com.album.app.util.UpdateInfo
 import kotlinx.coroutines.launch
@@ -57,11 +63,13 @@ private val changelog = listOf(
 private enum class UpdateStatus { IDLE, CHECKING, UP_TO_DATE, FAILED, NOT_CONFIGURED, FOUND }
 
 @Composable
-fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit) {
+fun SettingsScreen(vm: MainViewModel, onOpenVault: () -> Unit, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var showLog by remember { mutableStateOf(false) }
     var showHidden by remember { mutableStateOf(false) }
+    var vaultSetup by remember { mutableStateOf<SetupMode?>(null) }     // pattern screens shown above the settings
+    var vaultOff by remember { mutableStateOf(false) }
     val hiddenFiles by vm.hiddenFiles.collectAsStateWithLifecycle()
     val hiddenFolders by vm.hiddenFolders.collectAsStateWithLifecycle()
     var tipsOn by remember { mutableStateOf(Tips.isEnabled(ctx)) }
@@ -74,6 +82,7 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit) {
     BackHandler { if (showLog) showLog = false else if (showHidden) showHidden = false else onClose() }
 
     Surface(Modifier.fillMaxSize()) {
+      Box(Modifier.fillMaxSize()) {
         if (showLog) {
             ChangelogPage(versionName) { showLog = false }
         } else if (showHidden) {
@@ -92,6 +101,57 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit) {
                     )
                     // Make Album the default viewer
                     DefaultAppItem(vm)
+                    // Private vault: switch, open, change the pattern
+                    ListItem(
+                        leadingContent = { Icon(Icons.Outlined.Shield, null, tint = MaterialTheme.colorScheme.primary) },
+                        headlineContent = { Text(stringResource(R.string.vault_title)) },
+                        supportingContent = { Text(stringResource(R.string.vault_setting_body)) },
+                        trailingContent = {
+                            Switch(Vault.enabled, { on ->
+                                if (!on) vaultOff = true
+                                else if (Vault.hasPattern) Vault.setEnabled(true)
+                                else vaultSetup = SetupMode.FIRST      // first time: explain, then draw the pattern
+                            })
+                        },
+                        modifier = Modifier.clickable {
+                            if (Vault.enabled) vaultOff = true else if (Vault.hasPattern) Vault.setEnabled(true) else vaultSetup = SetupMode.FIRST
+                        },
+                    )
+                    if (Vault.enabled) {
+                        ListItem(
+                            leadingContent = { Icon(Icons.Outlined.LockOpen, null, tint = MaterialTheme.colorScheme.primary) },
+                            headlineContent = { Text(stringResource(R.string.vault_open)) },
+                            trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                            modifier = Modifier.clickable { onOpenVault() },
+                        )
+                        ListItem(
+                            leadingContent = { Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.primary) },
+                            headlineContent = { Text(stringResource(R.string.vault_change_pattern)) },
+                            supportingContent = { Text(stringResource(R.string.vault_change_pattern_body)) },
+                            trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                            modifier = Modifier.clickable { vaultSetup = SetupMode.CHANGE },
+                        )
+                        // Fingerprint as a shortcut for the pattern
+                        val bioAvailable = remember { VaultBiometric.available(ctx) }
+                        val bioTitle = stringResource(R.string.vault_bio_prompt_title)
+                        val bioEnable = stringResource(R.string.vault_bio_enable_sub)
+                        val bioCancel = stringResource(R.string.cancel)
+                        ListItem(
+                            leadingContent = { Icon(Icons.Filled.Fingerprint, null, tint = MaterialTheme.colorScheme.primary) },
+                            headlineContent = { Text(stringResource(R.string.vault_bio_title)) },
+                            supportingContent = { Text(stringResource(if (bioAvailable) R.string.vault_bio_body else R.string.vault_bio_none)) },
+                            trailingContent = {
+                                Switch(
+                                    Vault.biometric && bioAvailable,
+                                    { on ->
+                                        if (!on) Vault.setBiometric(false)
+                                        else VaultBiometric.prompt(ctx, bioTitle, bioEnable, bioCancel, onSuccess = { Vault.setBiometric(true) })   // confirm once before turning on
+                                    },
+                                    enabled = bioAvailable,
+                                )
+                            },
+                        )
+                    }
                     // Hidden pictures, videos and folders
                     ListItem(
                         leadingContent = { Icon(Icons.Outlined.VisibilityOff, null, tint = MaterialTheme.colorScheme.primary) },
@@ -150,6 +210,24 @@ fun SettingsScreen(vm: MainViewModel, onClose: () -> Unit) {
                 }
             }
         }
+        vaultSetup?.let { mode ->
+            PatternSetupFlow(
+                mode,
+                onDone = { if (mode == SetupMode.FIRST) Vault.setEnabled(true); vaultSetup = null },
+                onClose = { vaultSetup = null },
+            )
+        }
+      }
+    }
+
+    if (vaultOff) {
+        AlertDialog(
+            onDismissRequest = { vaultOff = false },
+            title = { Text(stringResource(R.string.vault_off_title)) },
+            text = { Text(stringResource(R.string.vault_off_body)) },
+            confirmButton = { TextButton({ vaultOff = false; Vault.setEnabled(false) }) { Text(stringResource(R.string.vault_turn_off)) } },
+            dismissButton = { TextButton({ vaultOff = false }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
 
     found?.let { info -> UpdateDialog(info) { found = null; status = UpdateStatus.IDLE } }

@@ -18,6 +18,7 @@ class AlbumApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         com.album.app.util.PerfGate.init(this)
+        com.album.app.data.Vault.init(this)
         ThumbnailPreloadWorker.schedule(this)
     }
 

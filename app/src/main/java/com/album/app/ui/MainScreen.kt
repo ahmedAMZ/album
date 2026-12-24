@@ -12,6 +12,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -60,7 +62,7 @@ private val tabs = listOf(
 
 private val TOP_BAR_HEIGHT = 56.dp
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit) {
     val ctx = LocalContext.current
@@ -98,6 +100,34 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     val bottomInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
 
     val launchSender = rememberIntentSenderLauncher { vm.clearSelection(); vm.clearFolders(); vm.refresh() }
+
+    // ---- Private vault: encrypt the chosen files, then take the originals out of the gallery ----
+    var vaultProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    fun addToVault(list: List<Media>) {
+        if (list.isEmpty()) return
+        scope.launch {
+            vaultProgress = 0 to list.size
+            val done = Vault.addAll(ctx, list) { n -> vaultProgress = n to list.size }
+            vaultProgress = null
+            val failed = list.size - done.size
+            var msg = ctx.getString(R.string.vault_added, done.size)
+            if (failed > 0) msg += " · " + ctx.getString(R.string.vault_add_failed, failed)
+            Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+            // The originals go only after they are safely encrypted (the encrypted size is checked against the original).
+            val stuck = ArrayList<Media>()
+            if (done.isNotEmpty()) {
+                if (FileOps.hasAccess()) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        done.forEach { m ->
+                            try { if (ctx.contentResolver.delete(m.uri, null, null) < 1) stuck.add(m) } catch (_: Exception) { stuck.add(m) }
+                        }
+                    }
+                } else stuck.addAll(done)
+            }
+            if (stuck.isNotEmpty()) launchSender(MediaActions.deleteForever(ctx, stuck))     // asks once, then refreshes
+            else { vm.clearSelection(); vm.clearFolders(); vm.refresh() }
+        }
+    }
 
     val selItems = remember(selected, byId) { selected.mapNotNull { byId[it] } }
 
@@ -423,15 +453,33 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                             IconButton({ startTransfer(true, folders = true) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
                             IconButton({ renamingFolder = true }, enabled = selFolders.size == 1) { Icon(Icons.Outlined.DriveFileRenameOutline, stringResource(R.string.rename)) }
                             IconButton({ vm.hideSelectedFolders() }) { Icon(Icons.Outlined.VisibilityOff, stringResource(R.string.hide)) }
+                            if (Vault.enabled) IconButton({ addToVault(folderItems) }) { Icon(Icons.Outlined.Shield, stringResource(R.string.vault_add_button)) }
                             IconButton({ deleteFolders = true }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
                         } else {
                             val hasImages = selItems.any { !it.isVideo }
                             IconButton({ MediaActions.share(ctx, selItems) }) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
                             IconButton({ startTransfer(false) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_to)) }
                             IconButton({ startTransfer(true) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
-                            IconButton({ rotateSelected(-90) }, enabled = hasImages) { Icon(Icons.Outlined.RotateLeft, stringResource(R.string.rotate_left)) }
-                            IconButton({ rotateSelected(90) }, enabled = hasImages) { Icon(Icons.Outlined.RotateRight, stringResource(R.string.rotate_right)) }
+                            // One rotate button: a tap turns clockwise, a long press turns counter-clockwise.
+                            val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                            Box(
+                                Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+                                    enabled = hasImages,
+                                    onClick = { rotateSelected(90) },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                        rotateSelected(-90)
+                                    },
+                                ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.RotateRight, stringResource(R.string.rotate_selected),
+                                    tint = LocalContentColor.current.copy(alpha = if (hasImages) 1f else 0.38f),
+                                )
+                            }
                             IconButton({ vm.hideSelected() }) { Icon(Icons.Outlined.VisibilityOff, stringResource(R.string.hide)) }
+                            if (Vault.enabled) IconButton({ addToVault(selItems) }) { Icon(Icons.Outlined.Shield, stringResource(R.string.vault_add_button)) }
                             IconButton({ launchSender(MediaActions.trash(ctx, selItems, true)) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
                         }
                     }
@@ -477,7 +525,30 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
         AnimatedVisibility(
             visible = st.showSettings,
             enter = fadeIn() + slideInVertically { it / 14 }, exit = fadeOut() + slideOutVertically { it / 14 },
-        ) { SettingsScreen(vm) { st.showSettings = false } }
+        ) { SettingsScreen(vm, onOpenVault = { st.showVault = true }) { st.showSettings = false } }
+
+        // ---- Private vault: above Settings; it locks again when it is closed ----
+        AnimatedVisibility(
+            visible = st.showVault,
+            enter = fadeIn() + slideInVertically { it / 14 }, exit = fadeOut() + slideOutVertically { it / 14 },
+        ) { VaultHost { st.showVault = false } }
+    }
+
+    vaultProgress?.let { (n, total) ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.vault_adding)) },
+            text = {
+                Column {
+                    LinearProgressIndicator(progress = { n / total.coerceAtLeast(1).toFloat() }, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.vault_progress, n, total))
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.vault_add_delete_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {},
+        )
     }
 
     transferMove?.let { mv ->

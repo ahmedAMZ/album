@@ -56,6 +56,7 @@ class MainState(
     var barsVisible by mutableStateOf(true)
     var showDisplay by mutableStateOf(false)
     var showSettings by mutableStateOf(false)
+    var showVault by mutableStateOf(false)      // the private vault (above Settings)
     var showTrash by mutableStateOf(false)      // the Trash is its own page, not a folder of the Folders tab
 }
 
