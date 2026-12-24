@@ -109,12 +109,12 @@ fun SettingsScreen(vm: MainViewModel, onOpenVault: () -> Unit, onClose: () -> Un
                         trailingContent = {
                             Switch(Vault.enabled, { on ->
                                 if (!on) vaultOff = true
-                                else if (Vault.hasPattern) Vault.setEnabled(true)
+                                else if (Vault.hasPattern) Vault.enable(true)
                                 else vaultSetup = SetupMode.FIRST      // first time: explain, then draw the pattern
                             })
                         },
                         modifier = Modifier.clickable {
-                            if (Vault.enabled) vaultOff = true else if (Vault.hasPattern) Vault.setEnabled(true) else vaultSetup = SetupMode.FIRST
+                            if (Vault.enabled) vaultOff = true else if (Vault.hasPattern) Vault.enable(true) else vaultSetup = SetupMode.FIRST
                         },
                     )
                     if (Vault.enabled) {
@@ -144,8 +144,8 @@ fun SettingsScreen(vm: MainViewModel, onOpenVault: () -> Unit, onClose: () -> Un
                                 Switch(
                                     Vault.biometric && bioAvailable,
                                     { on ->
-                                        if (!on) Vault.setBiometric(false)
-                                        else VaultBiometric.prompt(ctx, bioTitle, bioEnable, bioCancel, onSuccess = { Vault.setBiometric(true) })   // confirm once before turning on
+                                        if (!on) Vault.useBiometric(false)
+                                        else VaultBiometric.prompt(ctx, bioTitle, bioEnable, bioCancel, onSuccess = { Vault.useBiometric(true) })   // confirm once before turning on
                                     },
                                     enabled = bioAvailable,
                                 )
@@ -213,7 +213,7 @@ fun SettingsScreen(vm: MainViewModel, onOpenVault: () -> Unit, onClose: () -> Un
         vaultSetup?.let { mode ->
             PatternSetupFlow(
                 mode,
-                onDone = { if (mode == SetupMode.FIRST) Vault.setEnabled(true); vaultSetup = null },
+                onDone = { if (mode == SetupMode.FIRST) Vault.enable(true); vaultSetup = null },
                 onClose = { vaultSetup = null },
             )
         }
@@ -225,7 +225,7 @@ fun SettingsScreen(vm: MainViewModel, onOpenVault: () -> Unit, onClose: () -> Un
             onDismissRequest = { vaultOff = false },
             title = { Text(stringResource(R.string.vault_off_title)) },
             text = { Text(stringResource(R.string.vault_off_body)) },
-            confirmButton = { TextButton({ vaultOff = false; Vault.setEnabled(false) }) { Text(stringResource(R.string.vault_turn_off)) } },
+            confirmButton = { TextButton({ vaultOff = false; Vault.enable(false) }) { Text(stringResource(R.string.vault_turn_off)) } },
             dismissButton = { TextButton({ vaultOff = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }

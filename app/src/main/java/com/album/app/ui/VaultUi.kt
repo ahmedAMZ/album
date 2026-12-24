@@ -103,7 +103,7 @@ fun VaultHost(onClose: () -> Unit) {
     var changing by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize()) {
         when {
-            !Vault.hasPattern -> PatternSetupFlow(SetupMode.FIRST, onDone = { Vault.setEnabled(true) }, onClose = onClose)
+            !Vault.hasPattern -> PatternSetupFlow(SetupMode.FIRST, onDone = { Vault.enable(true) }, onClose = onClose)
             changing -> PatternSetupFlow(SetupMode.CHANGE, onDone = { changing = false }, onClose = { changing = false })
             !Vault.unlocked -> VaultLockScreen(onClose)
             else -> VaultHome(onClose, onChangePattern = { changing = true })

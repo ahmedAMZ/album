@@ -102,12 +102,12 @@ object Vault {
         biometric = prefs.getBoolean("bio", false)
     }
 
-    fun setBiometric(on: Boolean) {
+    fun useBiometric(on: Boolean) {
         prefs.edit().putBoolean("bio", on).apply()
         biometric = on
     }
 
-    fun setEnabled(on: Boolean) {
+    fun enable(on: Boolean) {
         prefs.edit().putBoolean("enabled", on).apply()
         enabled = on
         if (!on) lock()
