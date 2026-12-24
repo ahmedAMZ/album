@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -205,9 +206,51 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
         }
     }
 
-    var pullDistance by remember { mutableFloatStateOf(0f) }
+    // ---- pull to refresh ---------------------------------------------------------------------------------------
+    // The indicator follows the finger with rubber-band resistance, slides out from under the top bar, grows and turns as
+    // it is pulled, ticks (haptic) and changes colour once releasing would refresh, and the grid moves down a little
+    // with it. On release it springs to its resting place and spins while loading; it never just flashes (it stays at
+    // least a moment) and it glides back up when done. Pushing it back up with the finger works too.
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val refreshThresholdPx = with(density) { 112.dp.toPx() }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val thresholdPx = with(density) { 96.dp.toPx() }
+    val maxPullPx = thresholdPx * 1.5f
+    val holdPx = thresholdPx * 0.8f
+    var pullDistance by remember { mutableFloatStateOf(0f) }      // what is drawn (px), already damped
+    var rawPull by remember { mutableFloatStateOf(0f) }           // how far the finger really travelled
+    var armed by remember { mutableStateOf(false) }               // past the point where letting go refreshes
+    var dragging by remember { mutableStateOf(false) }
+    var spinning by remember { mutableStateOf(false) }            // loading spinner instead of the progress arc
+    var gestureRefresh by remember { mutableStateOf(false) }
+    val settleJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+
+    fun animatePull(to: Float, spec: androidx.compose.animation.core.AnimationSpec<Float>) {
+        settleJob[0]?.cancel()
+        settleJob[0] = scope.launch {
+            androidx.compose.animation.core.animate(pullDistance, to, animationSpec = spec) { v, _ -> pullDistance = v }
+        }
+    }
+    fun rubber(raw: Float) = maxPullPx * (1f - kotlin.math.exp(-raw / maxPullPx))
+    fun updateArmed() {
+        val a = pullDistance >= thresholdPx
+        if (a && !armed) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        armed = a
+    }
+    val settleSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.75f, stiffness = 380f)
+    val retract = androidx.compose.animation.core.tween<Float>(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+
+    // refreshes that were not started by pulling (after editing, moving files...) show the same indicator
+    LaunchedEffect(refreshing) {
+        if (gestureRefresh) return@LaunchedEffect
+        if (refreshing) {
+            if (!dragging) { spinning = true; animatePull(holdPx, settleSpring) }
+        } else if (pullDistance > 0f && !dragging) {
+            kotlinx.coroutines.delay(600)
+            spinning = false
+            animatePull(0f, retract)
+        }
+    }
+
     val activeGridAtTop = {
         !st.showTrash && when (st.pager.currentPage) {
             0 -> st.allGrid.firstVisibleItemIndex == 0 && st.allGrid.firstVisibleItemScrollOffset == 0
@@ -216,25 +259,55 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
             else -> st.favGrid.firstVisibleItemIndex == 0 && st.favGrid.firstVisibleItemScrollOffset == 0
         }
     }
-    val nested = remember(refreshThresholdPx) {
+    val nested = remember(thresholdPx) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < -8f) {
-                    st.barsVisible = false
-                    pullDistance = 0f
-                } else if (available.y > 8f) st.barsVisible = true
-                return Offset.Zero
-            }
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y > 0f && activeGridAtTop() && !vm.refreshing.value) {
-                    pullDistance = (pullDistance + available.y).coerceAtMost(refreshThresholdPx * 1.5f)
+                if (available.y < -8f) st.barsVisible = false else if (available.y > 8f) st.barsVisible = true
+                // pushing back up while the indicator is pulled out: it shrinks first, the list stays where it is
+                if (source == NestedScrollSource.UserInput && rawPull > 0f && available.y < 0f && !spinning) {
+                    val take = maxOf(available.y, -rawPull)
+                    rawPull += take
+                    pullDistance = rubber(rawPull)
+                    updateArmed()
+                    return Offset(0f, take)
                 }
                 return Offset.Zero
             }
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (pullDistance >= refreshThresholdPx && !vm.refreshing.value) vm.refresh()
-                pullDistance = 0f
-                return Velocity.Zero
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f && activeGridAtTop() && !spinning && !vm.refreshing.value) {
+                    settleJob[0]?.cancel()
+                    dragging = true
+                    rawPull += available.y
+                    pullDistance = rubber(rawPull)
+                    updateArmed()
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (rawPull <= 0f) return Velocity.Zero
+                dragging = false
+                rawPull = 0f
+                if (armed && !vm.refreshing.value) {
+                    armed = false
+                    gestureRefresh = true
+                    spinning = true
+                    animatePull(holdPx, settleSpring)
+                    scope.launch {
+                        val t0 = android.os.SystemClock.uptimeMillis()
+                        vm.refresh()
+                        vm.refreshing.first { !it }
+                        val shown = android.os.SystemClock.uptimeMillis() - t0
+                        if (shown < 700L) kotlinx.coroutines.delay(700L - shown)     // never just flash
+                        spinning = false
+                        gestureRefresh = false
+                        if (!dragging) animatePull(0f, retract)
+                    }
+                } else {
+                    armed = false
+                    animatePull(0f, settleSpring)
+                }
+                return available                    // the list does not fling while the indicator is out
             }
         }
     }
@@ -262,7 +335,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     ) {
         HorizontalPager(
             state = st.pager,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().graphicsLayer { translationY = pullDistance * 0.35f },
             beyondViewportPageCount = 1,
             userScrollEnabled = !selecting && folder == null && !st.showTrash,
         ) { p ->
@@ -307,19 +380,32 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
             }
         }
 
-        val pullProgress = (pullDistance / refreshThresholdPx).coerceIn(0f, 1f)
-        if (refreshing || pullDistance > 0f) {
+        val pullProgress = (pullDistance / thresholdPx).coerceIn(0f, 1f)
+        if (pullDistance > 1f) {
             Surface(
                 modifier = Modifier.align(Alignment.TopCenter)
-                    .padding(top = topInset + TOP_BAR_HEIGHT + 8.dp)
-                    .offset(y = (pullProgress * 18f).dp),
+                    .padding(top = topInset + TOP_BAR_HEIGHT)
+                    .graphicsLayer {
+                        translationY = pullDistance * 0.7f - 44.dp.toPx()          // slides out from under the top bar
+                        val sc = 0.5f + 0.5f * pullProgress + (if (armed) 0.08f else 0f)
+                        scaleX = sc
+                        scaleY = sc
+                        alpha = pullProgress
+                    },
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                shadowElevation = 4.dp,
+                color = if (armed || spinning) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                shadowElevation = 6.dp,
             ) {
-                Box(Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
-                    if (refreshing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                    else CircularProgressIndicator(progress = { pullProgress }, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    if (spinning) {
+                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                    } else {
+                        CircularProgressIndicator(
+                            progress = { pullProgress },
+                            modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = pullProgress * 270f },
+                            strokeWidth = 2.5.dp,
+                        )
+                    }
                 }
             }
         }
