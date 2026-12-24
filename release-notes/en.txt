@@ -9,3 +9,4 @@ Photo editor: a grid to combine up to 6 photos in different layouts.
 Photo editor: new adjustments such as warmth, skin tone, HDR effect, shadows and sharpness, plus an Auto button.
 Photo editor: hold the picture in Filters or Adjust to see the original.
 Video editor: a free crop box with any size you choose.
+Photo editor: a magic eraser to remove unwanted things.

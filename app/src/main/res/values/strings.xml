@@ -462,6 +462,7 @@
         <item>Photo editor: new adjustments such as warmth, skin tone, HDR effect, shadows and sharpness, plus an Auto button.</item>
         <item>Photo editor: hold the picture in Filters or Adjust to see the original.</item>
         <item>Video editor: a free crop box with any size you choose.</item>
+        <item>Photo editor: a magic eraser to remove unwanted things.</item>
     </string-array>
     <string-array name="changes_1_8">
         <item>Documents and personalisation</item>
@@ -529,4 +530,9 @@
     <string name="lock_mismatch">The patterns do not match</string>
     <string name="lock_wait">Try again in %1$d seconds</string>
     <string name="ve_free_crop">Free crop</string>
+    <string name="tool_magic">Magic eraser</string>
+    <string name="magic_hint">Paint over what you want gone</string>
+    <string name="magic_remove">Remove</string>
+    <string name="magic_undo">Undo</string>
+    <string name="magic_failed">Could not remove it, try a smaller area</string>
 </resources>

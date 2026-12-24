@@ -62,6 +62,7 @@ import kotlin.math.roundToInt
 private enum class EditTool(val label: Int, val icon: ImageVector) {
     FILTER(R.string.tool_filters, Icons.Outlined.AutoFixHigh),
     ADJUST(R.string.tool_adjust, Icons.Outlined.Tune),
+    MAGIC(R.string.tool_magic, Icons.Outlined.AutoFixNormal),
     DRAW(R.string.tool_draw, Icons.Outlined.Brush),
     TEXT(R.string.tool_text, Icons.Outlined.TextFields),
     ERASER(R.string.tool_eraser, EraserIcon),
@@ -167,6 +168,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
     var saving by remember { mutableStateOf(false) }
     var documentOpen by remember { mutableStateOf(false) }
     var collageOpen by remember { mutableStateOf(false) }
+    var magicOpen by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
 
     LaunchedEffect(media.id) {
@@ -247,6 +249,16 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                 base = page; strokes = emptyList(); texts = emptyList()
                 selectedId = null; cropRatio = null; freeCrop = null; collageOpen = false
             },
+        )
+        return
+    }
+
+    if (magicOpen && current != null) {
+        // drawings and texts stay on top as they are, only the photo itself is cleaned
+        MagicEraserScreen(
+            source = current,
+            onCancel = { magicOpen = false },
+            onDone = { cleaned -> push(); base = cleaned; magicOpen = false },
         )
         return
     }
@@ -590,7 +602,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                         }
                     }
                     EditTool.ERASER -> {}     // lives inside the Draw tool
-                    EditTool.DOCUMENT, EditTool.COLLAGE -> {}   // open their own screens
+                    EditTool.DOCUMENT, EditTool.COLLAGE, EditTool.MAGIC -> {}   // open their own screens
                     EditTool.CROP -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val bmp = base
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -654,6 +666,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                         Modifier.clickable {
                             if (t == EditTool.DOCUMENT) { if (base != null) documentOpen = true }
                             else if (t == EditTool.COLLAGE) { if (base != null) collageOpen = true }
+                            else if (t == EditTool.MAGIC) { if (base != null) magicOpen = true }
                             else { tool = t; if (t != EditTool.CROP) { cropRatio = null; freeCrop = null } }
                         }.padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,

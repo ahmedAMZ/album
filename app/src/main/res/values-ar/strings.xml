@@ -462,6 +462,7 @@
         <item>محرر الصور: تعديلات جديدة مثل الدفء ولون البشرة وتأثير HDR والظلال والحدة، مع زر تلقائي.</item>
         <item>محرر الصور: الضغط المطوّل على الصورة في الفلاتر أو الضبط يعرض الأصلية.</item>
         <item>محرر الفيديو: قص حر بالأبعاد التي تختارها.</item>
+        <item>محرر الصور: ممحاة سحرية لحذف العناصر غير المرغوبة.</item>
     </string-array>
     <string-array name="changes_1_8">
         <item>المستندات والتخصيص</item>
@@ -529,4 +530,9 @@
     <string name="lock_mismatch">النمطان غير متطابقين</string>
     <string name="lock_wait">حاول بعد %1$d ثانية</string>
     <string name="ve_free_crop">قص حر</string>
+    <string name="tool_magic">ممحاة سحرية</string>
+    <string name="magic_hint">ظلّل العنصر الذي تريد حذفه</string>
+    <string name="magic_remove">إزالة</string>
+    <string name="magic_undo">تراجع</string>
+    <string name="magic_failed">تعذرت الإزالة، جرّب مساحة أصغر</string>
 </resources>
