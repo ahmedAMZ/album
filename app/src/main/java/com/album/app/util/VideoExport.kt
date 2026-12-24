@@ -42,6 +42,8 @@ data class VideoEdits(
     val rotation: Int = 0,
     val mirror: Boolean = false,
     val ratio: Float? = null,
+    /** Free crop: left, top, right, bottom (0..1) of the picture as the user sees it, turned and mirrored. */
+    val box: List<Float>? = null,
     val brightness: Float = 0f,
     val contrast: Float = 0f,
     val saturation: Float = 0f,
@@ -423,6 +425,8 @@ object VideoExport {
             val fy = if (cur > ratio) 1f else cur / ratio
             if (fx < 0.999f || fy < 0.999f) video.add(Crop(-fx, fx, -fy, fy))
         }
+        // free crop, in the -1..1 coordinates of the effect (y points up)
+        e.box?.let { (l, t, r, b) -> video.add(Crop(2 * l - 1, 2 * r - 1, 1 - 2 * b, 1 - 2 * t)) }
         // 3) colours, filter and fades in one pass
         val colour = VideoColor.glMatrix(e)
         val fadeIn = if (e.fadeIn) fadeUs else 0L

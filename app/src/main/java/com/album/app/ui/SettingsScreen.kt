@@ -53,6 +53,7 @@ private class ChangelogEntry(val version: String, val array: Int)
 // version.properties to the same number and update release-notes/en.txt + ar.txt (shown in the update window).
 // The newest entry shows the exact installed build number (e.g. 1.7.123).
 private val changelog = listOf(
+    ChangelogEntry("1.9", R.array.changes_1_9),
     ChangelogEntry("1.8", R.array.changes_1_8),
     ChangelogEntry("1.7", R.array.changes_1_7),
     ChangelogEntry("1.6", R.array.changes_1_6),
@@ -125,6 +126,7 @@ fun SettingsScreen(vm: MainViewModel, onOpenVault: () -> Unit, onClose: () -> Un
                         DefaultAppItem(vm)
                     }
                     SettingsSection(R.string.section_protection) {
+                        AppLockSettings()
                         // Hidden pictures, videos and folders
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),

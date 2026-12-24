@@ -450,6 +450,19 @@
     <string name="doc_color">Clean color</string>
     <string name="doc_gray">Grayscale</string>
     <string name="doc_bw">Black &amp; white</string>
+    <string-array name="changes_1_9">
+        <item>Editing, scanning and app lock</item>
+        <item>App lock with a pattern or fingerprint.</item>
+        <item>Pin folders to the top of the Folders tab.</item>
+        <item>Choose whether the app opens on photos and videos or on folders.</item>
+        <item>Scanner: save as one PDF or as JPG images.</item>
+        <item>Scanner: drag pages to reorder them.</item>
+        <item>Photo editor: a mosaic pen to pixelate parts of a picture.</item>
+        <item>Photo editor: a grid to combine up to 6 photos in different layouts.</item>
+        <item>Photo editor: new adjustments such as warmth, skin tone, HDR effect, shadows and sharpness, plus an Auto button.</item>
+        <item>Photo editor: hold the picture in Filters or Adjust to see the original.</item>
+        <item>Video editor: a free crop box with any size you choose.</item>
+    </string-array>
     <string-array name="changes_1_8">
         <item>Documents and personalisation</item>
         <item>Scan several papers at once: select them, tap Scanner to crop and clean them all, and export one PDF.</item>
@@ -504,4 +517,16 @@
     <string name="folder_pin">Pin to top</string>
     <string name="folder_unpin">Unpin</string>
     <string name="folder_pinned">Pinned</string>
+    <string name="app_lock">App lock</string>
+    <string name="app_lock_body">Ask for a pattern when the app is opened</string>
+    <string name="lock_change">Change pattern</string>
+    <string name="lock_finger">Unlock with fingerprint</string>
+    <string name="lock_draw">Draw your pattern</string>
+    <string name="lock_new">Draw a new pattern</string>
+    <string name="lock_again">Draw it again to confirm</string>
+    <string name="lock_wrong">Wrong pattern</string>
+    <string name="lock_short">Connect at least 4 dots</string>
+    <string name="lock_mismatch">The patterns do not match</string>
+    <string name="lock_wait">Try again in %1$d seconds</string>
+    <string name="ve_free_crop">Free crop</string>
 </resources>

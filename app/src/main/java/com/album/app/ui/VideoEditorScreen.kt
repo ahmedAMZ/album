@@ -1,5 +1,6 @@
 package com.album.app.ui
 
+import androidx.compose.foundation.gestures.detectDragGestures
 import com.album.app.ui.theme.albumDarkScheme
 import android.content.Context
 import android.content.Intent
@@ -283,14 +284,17 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                     val h = if (ed.srcH > 0) ed.srcH else 9
                     val rw = (if (ed.oddTurn) h else w).toFloat()
                     val rh = (if (ed.oddTurn) w else h).toFloat()
-                    val aspect = ed.ratio ?: (rw / rh)
+                    // while cropping freely the whole picture is shown with the box on it, otherwise only what is in the box
+                    val box = ed.box
+                    val cut = box?.takeIf { tool != VTool.Crop }
+                    val aspect = if (cut != null) (cut[2] - cut[0]) * rw / ((cut[3] - cut[1]) * rh) else ed.ratio ?: (rw / rh)
                     var cw = aw
                     var ch = cw / aspect
                     if (ch > ah) { ch = ah; cw = ch * aspect }
-                    val q = min(cw / rw, ch / rh)
+                    val q = if (cut != null) cw / (rw * (cut[2] - cut[0])) else min(cw / rw, ch / rh)
                     val dw = w * q
                     val dh = h * q
-                    val k = max(cw / (rw * q), ch / (rh * q))
+                    val k = if (box != null) 1f else max(cw / (rw * q), ch / (rh * q))
                     with(density) {
                         Box(
                             Modifier.size(cw.toDp(), ch.toDp()).clip(RectangleShape)
@@ -306,6 +310,10 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                                     rotationZ = ed.rotation.toFloat()
                                     scaleX = k * ed.flipX
                                     scaleY = k * ed.flipY
+                                    if (cut != null) {
+                                        translationX = (0.5f - (cut[0] + cut[2]) / 2) * rw * q
+                                        translationY = (0.5f - (cut[1] + cut[3]) / 2) * rh * q
+                                    }
                                 },
                             ) {
                                 AndroidView(
@@ -314,6 +322,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
+                            if (box != null && tool == VTool.Crop) FreeCropBox(box, Modifier.matchParentSize()) { ed = ed.copy(box = it) }
                         }
                     }
                 }
@@ -357,7 +366,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                             ed = if (quick) ed.copy(brightness = 0f, contrast = 0f, saturation = 0f)
                             else ed.copy(brightness = 0.04f, contrast = 0.15f, saturation = 0.2f)
                         }
-                        ToolTile(Icons.Outlined.CropRotate, stringResource(R.string.ve_crop), ed.rotation != 0 || ed.mirror || ed.ratio != null) { openTool(VTool.Crop) }
+                        ToolTile(Icons.Outlined.CropRotate, stringResource(R.string.ve_crop), ed.rotation != 0 || ed.mirror || ed.ratio != null || ed.box != null) { openTool(VTool.Crop) }
                         ToolTile(Icons.Outlined.Tune, stringResource(R.string.ve_adjust), ed.hasAdjust && !quick) { openTool(VTool.Adjust) }
                         ToolTile(Icons.Outlined.PhotoFilter, stringResource(R.string.ve_filters), ed.filter != 0) { openTool(VTool.Filters) }
                         ToolTile(Icons.Outlined.AutoAwesome, stringResource(R.string.ve_effects), ed.fadeIn || ed.fadeOut) { openTool(VTool.Effects) }
@@ -546,11 +555,11 @@ private fun CropPanel(ed: VideoEdits, onChange: (VideoEdits) -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterChip(
-                ed.mirror, { onChange(ed.copy(mirror = !ed.mirror)) }, { Text(stringResource(R.string.ve_mirror)) },
+                ed.mirror, { onChange(ed.copy(mirror = !ed.mirror, box = ed.box?.let { (l, t, r, b) -> listOf(1 - r, t, 1 - l, b) })) }, { Text(stringResource(R.string.ve_mirror)) },
                 leadingIcon = { Icon(Icons.Outlined.Flip, null, Modifier.size(18.dp)) },
             )
             AssistChip(
-                { onChange(ed.copy(rotation = (ed.rotation + 90) % 360)) }, { Text(stringResource(R.string.ve_rotate)) },
+                { onChange(ed.copy(rotation = (ed.rotation + 90) % 360, box = ed.box?.let { (l, t, r, b) -> listOf(1 - b, l, 1 - t, r) })) }, { Text(stringResource(R.string.ve_rotate)) },
                 leadingIcon = { Icon(Icons.Outlined.RotateRight, null, Modifier.size(18.dp)) },
             )
         }
@@ -563,7 +572,13 @@ private fun CropPanel(ed: VideoEdits, onChange: (VideoEdits) -> Unit) {
                 null to stringResource(R.string.ve_original), 1f to "1:1", 16f / 9f to "16:9", 9f / 16f to "9:16",
                 4f / 3f to "4:3", 3f / 4f to "3:4", 4f / 5f to "4:5", 21f / 9f to "21:9",
             ).forEach { (rv, label) ->
-                FilterChip(ed.ratio == rv, { onChange(ed.copy(ratio = rv)) }, { Text(label) })
+                FilterChip(ed.box == null && ed.ratio == rv, { onChange(ed.copy(ratio = rv, box = null)) }, { Text(label) })
+                if (rv == null) {
+                    FilterChip(
+                        ed.box != null, { if (ed.box == null) onChange(ed.copy(ratio = null, box = listOf(0.1f, 0.1f, 0.9f, 0.9f))) },
+                        { Text(stringResource(R.string.ve_free_crop)) },
+                    )
+                }
             }
         }
     }
@@ -726,5 +741,36 @@ private fun SpeedPanel(ed: VideoEdits, onChange: (VideoEdits) -> Unit) {
             val label = (if (v % 1f == 0f) v.toInt().toString() else v.toString()) + "×"
             FilterChip(ed.speed == v, { onChange(ed.copy(speed = v)) }, { Text(label) })
         }
+    }
+}
+
+/** The free crop box over the video: drag a corner or a side to resize it, or its inside to move it. */
+@Composable
+private fun FreeCropBox(box: List<Float>, modifier: Modifier, onChange: (List<Float>) -> Unit) {
+    val current by rememberUpdatedState(box)
+    val change by rememberUpdatedState(onChange)
+    Canvas(
+        modifier.pointerInput(Unit) {
+            var grip = 0
+            detectDragGestures(
+                onDragStart = { grip = cropGrip(current.toFloatArray(), it.x, it.y, size.width.toFloat(), size.height.toFloat(), 32.dp.toPx()) },
+                onDrag = { p, d ->
+                    p.consume()
+                    if (grip != 0) change(dragCrop(current.toFloatArray(), grip, d.x / size.width, d.y / size.height, 0.1f, 0.1f).toList())
+                },
+            )
+        },
+    ) {
+        val l = box[0] * size.width
+        val t = box[1] * size.height
+        val r = box[2] * size.width
+        val b = box[3] * size.height
+        val dim = Color.Black.copy(alpha = 0.6f)
+        drawRect(dim, size = Size(size.width, t))
+        drawRect(dim, Offset(0f, b), Size(size.width, size.height - b))
+        drawRect(dim, Offset(0f, t), Size(l, b - t))
+        drawRect(dim, Offset(r, t), Size(size.width - r, b - t))
+        drawRect(Color.White, Offset(l, t), Size(r - l, b - t), style = Stroke(2.dp.toPx()))
+        for (x in listOf(l, r)) for (y in listOf(t, b)) drawCircle(Color.White, 8.dp.toPx(), Offset(x, y))
     }
 }

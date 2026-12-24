@@ -1,11 +1,11 @@
-Documents and personalisation
-Scan several papers at once: select them, tap Scanner to crop and clean them all, and export one PDF.
-Document mode in the photo editor: detects the sheet, crops and straightens it, and cleans it up for printing.
-An eraser for drawings and texts in the photo editor.
-Choose the app icon from six designs.
-A play-again button when a video ends.
-Liquid glass effect for the floating bars, which can be turned on or off.
-Settings are arranged in sections.
-Better hidden items and vault screens: filters and a bottom bar to show or restore files.
-Easier to set Album as the default app for photos and videos.
-A free crop box in the photo editor: drag its corners, sides or the whole box.
+Editing, scanning and app lock
+App lock with a pattern or fingerprint.
+Pin folders to the top of the Folders tab.
+Choose whether the app opens on photos and videos or on folders.
+Scanner: save as one PDF or as JPG images.
+Scanner: drag pages to reorder them.
+Photo editor: a mosaic pen to pixelate parts of a picture.
+Photo editor: a grid to combine up to 6 photos in different layouts.
+Photo editor: new adjustments such as warmth, skin tone, HDR effect, shadows and sharpness, plus an Auto button.
+Photo editor: hold the picture in Filters or Adjust to see the original.
+Video editor: a free crop box with any size you choose.

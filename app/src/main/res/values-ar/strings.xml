@@ -450,6 +450,19 @@
     <string name="doc_color">ألوان نقية</string>
     <string name="doc_gray">رمادي</string>
     <string name="doc_bw">أبيض وأسود</string>
+    <string-array name="changes_1_9">
+        <item>التحرير والماسح وقفل التطبيق</item>
+        <item>قفل التطبيق بالنمط أو البصمة.</item>
+        <item>تثبيت المجلدات أعلى شاشة المجلدات.</item>
+        <item>اختيار الشاشة التي يفتح عليها التطبيق: الصور والفيديوهات أو المجلدات.</item>
+        <item>الماسح: الحفظ كملف PDF أو كصور JPG.</item>
+        <item>الماسح: إعادة ترتيب الصفحات بالسحب.</item>
+        <item>محرر الصور: قلم فسيفساء لبكسلة أجزاء من الصورة.</item>
+        <item>محرر الصور: شبكة لتجميع حتى 6 صور بأشكال مختلفة.</item>
+        <item>محرر الصور: تعديلات جديدة مثل الدفء ولون البشرة وتأثير HDR والظلال والحدة، مع زر تلقائي.</item>
+        <item>محرر الصور: الضغط المطوّل على الصورة في الفلاتر أو الضبط يعرض الأصلية.</item>
+        <item>محرر الفيديو: قص حر بالأبعاد التي تختارها.</item>
+    </string-array>
     <string-array name="changes_1_8">
         <item>المستندات والتخصيص</item>
         <item>مسح عدة أوراق مرة واحدة: حددها واضغط الماسح لقصها وتحسينها كلها وتصديرها في ملف PDF واحد.</item>
@@ -504,4 +517,16 @@
     <string name="folder_pin">تثبيت في الأعلى</string>
     <string name="folder_unpin">إلغاء التثبيت</string>
     <string name="folder_pinned">مثبت</string>
+    <string name="app_lock">قفل التطبيق</string>
+    <string name="app_lock_body">طلب النمط عند فتح التطبيق</string>
+    <string name="lock_change">تغيير النمط</string>
+    <string name="lock_finger">الفتح بالبصمة</string>
+    <string name="lock_draw">ارسم النمط</string>
+    <string name="lock_new">ارسم نمطاً جديداً</string>
+    <string name="lock_again">أعد رسمه للتأكيد</string>
+    <string name="lock_wrong">نمط خاطئ</string>
+    <string name="lock_short">صِل 4 نقاط على الأقل</string>
+    <string name="lock_mismatch">النمطان غير متطابقين</string>
+    <string name="lock_wait">حاول بعد %1$d ثانية</string>
+    <string name="ve_free_crop">قص حر</string>
 </resources>

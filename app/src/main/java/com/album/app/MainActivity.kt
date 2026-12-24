@@ -1,5 +1,7 @@
 package com.album.app
 
+import com.album.app.ui.AppLock
+import com.album.app.ui.AppLockScreen
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,17 +29,20 @@ class MainActivity : ComponentActivity() {
     // Background thumbnail building steps aside while the gallery is on screen.
     override fun onStart() {
         super.onStart()
+        AppLock.returned()
         com.album.app.util.AppState.foreground = true
     }
 
     override fun onStop() {
         com.album.app.util.AppState.foreground = false
+        if (!isChangingConfigurations) AppLock.left()
         super.onStop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        AppLock.init(this)
         setContent {
             AlbumTheme {
                 var granted by remember { mutableStateOf(hasMediaPermission()) }
@@ -59,8 +64,18 @@ class MainActivity : ComponentActivity() {
                         welcomeDone = true
                     })
                     granted -> {
-                        AlbumRoot(vm)
-                        UpdatePrompt()          // looks for a new version a few seconds after the gallery opened
+                        // nothing is drawn before the first unlock; later locks cover the gallery and keep its state
+                        var opened by remember { mutableStateOf(!AppLock.locked) }
+                        if (!AppLock.locked) opened = true
+                        if (opened) {
+                            AlbumRoot(vm)
+                            UpdatePrompt()      // looks for a new version a few seconds after the gallery opened
+                        }
+                        if (AppLock.locked) AppLockScreen(onBack = { moveTaskToBack(true) })
+                        // no picture of the gallery in the recent apps list while the lock is on
+                        LaunchedEffect(AppLock.enabled) {
+                            if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!AppLock.enabled)
+                        }
                     }
                     else -> PermissionScreen { launcher.launch(mediaPermissions) }
                 }
