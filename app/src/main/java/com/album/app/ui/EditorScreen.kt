@@ -63,6 +63,7 @@ private enum class EditTool(val label: Int, val icon: ImageVector) {
     TEXT(R.string.tool_text, Icons.Outlined.TextFields),
     ERASER(R.string.tool_eraser, EraserIcon),
     CROP(R.string.tool_crop, Icons.Outlined.Crop),
+    DOCUMENT(R.string.tool_document, Icons.Outlined.DocumentScanner),
 }
 
 /** A simple eraser icon (a slanted block on a line). */
@@ -157,6 +158,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
 
     var cropRatio by remember { mutableStateOf<Float?>(null) }
     var saving by remember { mutableStateOf(false) }
+    var documentOpen by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
 
     LaunchedEffect(media.id) {
@@ -217,6 +219,25 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
             Toast.makeText(ctx, if (ok) R.string.saved_copy else R.string.save_failed, Toast.LENGTH_SHORT).show()
             if (ok) onSaved()
         }
+    }
+
+    // Document mode takes the whole screen. Drawings and texts are part of the page it works on.
+    val current = base
+    if (documentOpen && current != null) {
+        val input = remember {
+            if (strokes.isEmpty() && texts.isEmpty()) current
+            else renderEdit(current, colorMatrixFor(FilterPreset.NONE, Adjustments()), strokes, texts)
+        }
+        DocumentScreen(
+            source = input,
+            onCancel = { documentOpen = false },
+            onDone = { page ->
+                push()
+                base = page; strokes = emptyList(); texts = emptyList()
+                selectedId = null; cropRatio = null; documentOpen = false
+            },
+        )
+        return
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -481,6 +502,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                         }
                     }
                     EditTool.ERASER -> {}     // lives inside the Draw tool
+                    EditTool.DOCUMENT -> {}   // opens its own screen
                     EditTool.CROP -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val bmp = base
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -535,7 +557,10 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                 EditTool.entries.filter { it != EditTool.ERASER }.forEach { t ->
                     val sel = t == tool
                     Column(
-                        Modifier.clickable { tool = t; if (t != EditTool.CROP) cropRatio = null }.padding(horizontal = 10.dp, vertical = 6.dp),
+                        Modifier.clickable {
+                            if (t == EditTool.DOCUMENT) { if (base != null) documentOpen = true }
+                            else { tool = t; if (t != EditTool.CROP) cropRatio = null }
+                        }.padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Icon(t.icon, null, tint = if (sel) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.75f))

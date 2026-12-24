@@ -438,4 +438,27 @@
     <string name="tool_eraser">Eraser</string>
     <string name="eraser_hint">Drag over a drawing or a text to erase it. Undo brings it back.</string>
     <string name="eraser_size">Eraser size</string>
+    <string name="tool_document">Document</string>
+    <string name="doc_next">Next</string>
+    <string name="doc_apply">Apply</string>
+    <string name="doc_auto">Auto detect</string>
+    <string name="doc_full">Whole photo</string>
+    <string name="doc_hint">Drag the corners or sides to the edges of the sheet.</string>
+    <string name="doc_not_found">No sheet found. Set the corners by hand.</string>
+    <string name="doc_failed">Could not process the document</string>
+    <string name="doc_original">Original</string>
+    <string name="doc_color">Clean color</string>
+    <string name="doc_gray">Grayscale</string>
+    <string name="doc_bw">Black &amp; white</string>
+    <string-array name="changes_1_8">
+        <item>Documents and personalisation</item>
+        <item>Document mode in the photo editor: detects the sheet, crops and straightens it, and cleans it up for printing.</item>
+        <item>An eraser for drawings and texts in the photo editor.</item>
+        <item>Choose the app icon from six designs.</item>
+        <item>A play-again button when a video ends.</item>
+        <item>Liquid glass effect for the floating bars, which can be turned on or off.</item>
+        <item>Settings are arranged in sections.</item>
+        <item>Better hidden items and vault screens: filters and a bottom bar to show or restore files.</item>
+        <item>Easier to set Album as the default app for photos and videos.</item>
+    </string-array>
 </resources>

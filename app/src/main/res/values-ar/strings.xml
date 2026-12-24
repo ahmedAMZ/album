@@ -438,4 +438,27 @@
     <string name="tool_eraser">ممحاة</string>
     <string name="eraser_hint">اسحب فوق أي رسم أو كتابة لمحوها. التراجع يرجعها.</string>
     <string name="eraser_size">حجم الممحاة</string>
+    <string name="tool_document">مستند</string>
+    <string name="doc_next">التالي</string>
+    <string name="doc_apply">تطبيق</string>
+    <string name="doc_auto">اكتشاف تلقائي</string>
+    <string name="doc_full">الصورة كاملة</string>
+    <string name="doc_hint">اسحب الأركان أو الجوانب لحد حواف الورقة.</string>
+    <string name="doc_not_found">ما قدرتش أحدد الورقة. حدد الأركان يدوي.</string>
+    <string name="doc_failed">تعذرت معالجة المستند</string>
+    <string name="doc_original">الأصلية</string>
+    <string name="doc_color">ألوان نقية</string>
+    <string name="doc_gray">رمادي</string>
+    <string name="doc_bw">أبيض وأسود</string>
+    <string-array name="changes_1_8">
+        <item>المستندات والتخصيص</item>
+        <item>وضع المستندات في محرر الصور: اكتشاف حواف الورقة وقصها وضبط ميلها وتحسينها للطباعة.</item>
+        <item>ممحاة للرسم والنصوص في محرر الصور.</item>
+        <item>اختيار أيقونة التطبيق من ستة أشكال.</item>
+        <item>زر إعادة التشغيل بعد انتهاء الفيديو.</item>
+        <item>تأثير Liquid glass للأشرطة العائمة مع إمكانية تفعيله أو إيقافه.</item>
+        <item>تقسيم الإعدادات إلى أقسام.</item>
+        <item>تحسين شاشتي المخفيات والخزنة: فلاتر وشريط سفلي لإظهار الملفات أو استعادتها.</item>
+        <item>تسهيل ضبط Album كتطبيق أساسي للصور والفيديوهات.</item>
+    </string-array>
 </resources>
