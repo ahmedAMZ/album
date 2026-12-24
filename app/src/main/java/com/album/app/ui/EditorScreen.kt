@@ -1,6 +1,7 @@
 package com.album.app.ui
 
 import com.album.app.ui.theme.albumDarkScheme
+import kotlinx.coroutines.ensureActive
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -66,6 +67,7 @@ private enum class EditTool(val label: Int, val icon: ImageVector) {
     ERASER(R.string.tool_eraser, EraserIcon),
     CROP(R.string.tool_crop, Icons.Outlined.Crop),
     DOCUMENT(R.string.tool_document, Icons.Outlined.DocumentScanner),
+    COLLAGE(R.string.tool_grid, Icons.Outlined.GridView),
 }
 
 /** A simple eraser icon (a slanted block on a line). */
@@ -146,7 +148,9 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
     val activeTool = if (tool == EditTool.DRAW && eraserMode) EditTool.ERASER else tool
 
     var penColor by remember { mutableStateOf(Color(0xFFF44336)) }
+    var comparing by remember { mutableStateOf(false) }          // a finger held on the picture shows it without effects
     var penSize by remember { mutableFloatStateOf(0.012f) }
+    var mosaicMode by remember { mutableStateOf(false) }         // the pen pixelates instead of painting
     var live by remember { mutableStateOf(emptyList<Offset>()) }
 
     var textColor by remember { mutableStateOf(Color.White) }
@@ -162,6 +166,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
     var freeCrop by remember { mutableStateOf<FloatArray?>(null) }   // the box of the free crop: l, t, r, b (0..1 of the picture)
     var saving by remember { mutableStateOf(false) }
     var documentOpen by remember { mutableStateOf(false) }
+    var collageOpen by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
 
     LaunchedEffect(media.id) {
@@ -205,11 +210,13 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
     fun save() {
         val b = base ?: return
         saving = true
-        val st = strokes; val tx = texts; val m = colorMatrixFor(preset, adjust)
+        val st = strokes; val tx = texts; val m = colorMatrixFor(preset, adjust); val adj = adjust
         scope.launch {
             val ok = withContext(Dispatchers.Default) {
                 try {
-                    val out = renderEdit(b, m, st, tx)
+                    val better = enhance(b, adj)
+                    val out = renderEdit(better, m, st, tx)
+                    if (better !== b) better.recycle()
                     val name = media.name.substringBeforeLast('.') + "_edited_" + System.currentTimeMillis() + ".jpg"
                     val r = saveJpeg(ctx, out, name, media.dateTaken)
                     out.recycle()
@@ -226,6 +233,24 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
 
     // Document mode takes the whole screen. Drawings and texts are part of the page it works on.
     val current = base
+    if (collageOpen && current != null) {
+        // the first photo of the grid is this one, with what was drawn and written on it
+        val source = remember(current, strokes, texts) {
+            if (strokes.isEmpty() && texts.isEmpty()) current
+            else renderEdit(current, colorMatrixFor(FilterPreset.NONE, Adjustments()), strokes, texts)
+        }
+        CollageScreen(
+            source = source,
+            onCancel = { collageOpen = false },
+            onDone = { page ->
+                push()
+                base = page; strokes = emptyList(); texts = emptyList()
+                selectedId = null; cropRatio = null; freeCrop = null; collageOpen = false
+            },
+        )
+        return
+    }
+
     if (documentOpen && current != null) {
         val input = remember {
             if (strokes.isEmpty() && texts.isEmpty()) current
@@ -262,10 +287,22 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
             if (bmp == null) {
                 CircularProgressIndicator()
             } else {
-                val image = remember(bmp) { bmp.asImageBitmap() }
+                // the pixel effects are previewed on a smaller copy, worked out off the main thread
+                val shown by produceState(bmp, bmp, adjust.skin, adjust.hdr, adjust.shadows, adjust.highlights, adjust.sharpness, adjust.vignette) {
+                    val wanted = adjust
+                    value = if (!wanted.needsPixels) bmp else withContext(Dispatchers.Default) {
+                        val k = minOf(1f, 1280f / maxOf(bmp.width, bmp.height))
+                        val small = Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt(), (bmp.height * k).toInt(), true)
+                        enhance(small, wanted) { ensureActive() }
+                    }
+                }
+                val image = remember(shown) { shown.asImageBitmap() }
+                val original = remember(bmp) { bmp.asImageBitmap() }
                 val matrix = remember(preset, adjust) { colorMatrixFor(preset, adjust) }
                 val filter = remember(matrix) { ColorFilter.colorMatrix(ColorMatrix(matrix)) }
                 val crop = freeCrop ?: cropRatio?.let { cropFor(bmp.width, bmp.height, it) }
+
+                val pixels = remember(shown) { lazy { pixelate(shown) } }   // made only once the mosaic pen is used
 
                 Canvas(
                     Modifier.fillMaxSize()
@@ -287,7 +324,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                             when (activeTool) {
                                 EditTool.DRAW -> detectTapGestures(onTap = { o ->
                                     push()
-                                    strokes = strokes + EditStroke(penColor.toArgb(), penSize, listOf(norm(o)))
+                                    strokes = strokes + EditStroke(penColor.toArgb(), penSize, listOf(norm(o)), mosaicMode)
                                 })
                                 EditTool.ERASER -> detectTapGestures(onTap = { o ->
                                     val f = fitRect(size.width.toFloat(), size.height.toFloat(), bmp.width, bmp.height)
@@ -296,6 +333,10 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                                 EditTool.TEXT -> detectTapGestures(onTap = { o ->
                                     selectedId = hitText(o)
                                     selectedId?.let { id -> texts.firstOrNull { it.id == id }?.let { textColor = Color(it.color); textSize = it.size } }
+                                })
+                                EditTool.FILTER, EditTool.ADJUST -> detectTapGestures(onPress = {
+                                    comparing = true
+                                    try { tryAwaitRelease() } finally { comparing = false }
                                 })
                                 else -> {}
                             }
@@ -309,7 +350,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                             fun commit() {
                                 if (live.size > 1) {
                                     push()
-                                    strokes = strokes + EditStroke(penColor.toArgb(), penSize, live)
+                                    strokes = strokes + EditStroke(penColor.toArgb(), penSize, live, mosaicMode)
                                 }
                                 live = emptyList()
                             }
@@ -396,18 +437,20 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                 ) {
                     val fit = fitRect(size.width, size.height, bmp.width, bmp.height)
                     drawImage(
-                        image = image,
+                        image = if (comparing) original else image,
                         dstOffset = IntOffset(fit.left.roundToInt(), fit.top.roundToInt()),
                         dstSize = IntSize(fit.width.roundToInt(), fit.height.roundToInt()),
-                        colorFilter = filter,
+                        colorFilter = if (comparing) null else filter,
                     )
-                    drawIntoCanvas { cv ->
+                    val colorMatrix = colorMatrixFor(preset, adjust)
+                    if (!comparing) drawIntoCanvas { cv ->
                         val nc = cv.nativeCanvas
                         nc.save()
                         nc.translate(fit.left, fit.top)
                         nc.clipRect(0f, 0f, fit.width, fit.height)
-                        val all = if (live.isEmpty()) strokes else strokes + EditStroke(penColor.toArgb(), penSize, live)
-                        drawAnnotations(nc, fit.width, fit.height, all, texts, if (tool == EditTool.TEXT) selectedId else null)
+                        val all = if (live.isEmpty()) strokes else strokes + EditStroke(penColor.toArgb(), penSize, live, mosaicMode)
+                        drawAnnotations(nc, fit.width, fit.height, all, texts, if (tool == EditTool.TEXT) selectedId else null,
+                            if (all.any { it.mosaic }) pixels.value else null, colorMatrix)
                         nc.restore()
                     }
                     if (activeTool == EditTool.ERASER) {
@@ -494,16 +537,16 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                         }
                     }
                     EditTool.ADJUST -> Column {
-                        LabeledSlider(R.string.brightness, adjust.brightness, -0.5f..0.5f) { adjust = adjust.copy(brightness = it) }
-                        LabeledSlider(R.string.contrast, adjust.contrast, 0.5f..1.6f) { adjust = adjust.copy(contrast = it) }
-                        LabeledSlider(R.string.saturation, adjust.saturation, 0f..2f) { adjust = adjust.copy(saturation = it) }
-                        TextButton({ adjust = Adjustments() }, enabled = !adjust.isDefault) { Text(stringResource(R.string.reset)) }
+                        AdjustPanel(adjust) { adjust = it }
                     }
                     EditTool.DRAW -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         // pen and eraser side by side: tap the eraser to rub out drawings and texts, the pen to draw again
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            FilledIconToggleButton(checked = !eraserMode, onCheckedChange = { eraserMode = false }) {
+                            FilledIconToggleButton(checked = !eraserMode && !mosaicMode, onCheckedChange = { eraserMode = false; mosaicMode = false }) {
                                 Icon(EditTool.DRAW.icon, stringResource(R.string.tool_draw))
+                            }
+                            FilledIconToggleButton(checked = !eraserMode && mosaicMode, onCheckedChange = { eraserMode = false; mosaicMode = true }) {
+                                Icon(Icons.Outlined.GridOn, stringResource(R.string.tool_mosaic))
                             }
                             FilledIconToggleButton(checked = eraserMode, onCheckedChange = { eraserMode = true }) {
                                 Icon(EraserIcon, stringResource(R.string.tool_eraser))
@@ -518,7 +561,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                         if (eraserMode) {
                             LabeledSlider(R.string.eraser_size, eraserSize, 0.015f..0.12f) { eraserSize = it }
                         } else {
-                            ColorRow(penColor) { penColor = it }
+                            if (!mosaicMode) ColorRow(penColor) { penColor = it }
                             LabeledSlider(R.string.brush_size, penSize, 0.004f..0.04f) { penSize = it }
                         }
                     }
@@ -547,7 +590,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                         }
                     }
                     EditTool.ERASER -> {}     // lives inside the Draw tool
-                    EditTool.DOCUMENT -> {}   // opens its own screen
+                    EditTool.DOCUMENT, EditTool.COLLAGE -> {}   // open their own screens
                     EditTool.CROP -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val bmp = base
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -610,6 +653,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                     Column(
                         Modifier.clickable {
                             if (t == EditTool.DOCUMENT) { if (base != null) documentOpen = true }
+                            else if (t == EditTool.COLLAGE) { if (base != null) collageOpen = true }
                             else { tool = t; if (t != EditTool.CROP) { cropRatio = null; freeCrop = null } }
                         }.padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,

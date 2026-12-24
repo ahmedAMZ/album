@@ -1,6 +1,7 @@
 package com.album.app.ui
 
 import com.album.app.ui.theme.albumDarkScheme
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -11,6 +12,12 @@ import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -51,7 +58,7 @@ import java.util.Locale
 /** One sheet of the document. [corners] is null until the sheet has been looked for. */
 private data class ScanPage(val media: Media, val corners: List<Offset>? = null, val found: Boolean = true)
 
-/** Several photos of papers: each is cropped and cleaned, then all of them are saved as one PDF. */
+/** Several photos of papers: each is cropped and cleaned, then saved as one PDF or as JPG images. */
 @Composable
 fun BatchScanScreen(items: List<Media>, onClose: () -> Unit, onExported: () -> Unit) {
     MaterialTheme(colorScheme = albumDarkScheme(), typography = MaterialTheme.typography) {
@@ -70,7 +77,8 @@ private fun BatchContent(items: List<Media>, onClose: () -> Unit, onExported: ()
     var editing by remember { mutableStateOf<Long?>(null) }              // id of the page whose corners are being set
     var progress by remember { mutableStateOf<Int?>(null) }              // pages already written while exporting
     var job by remember { mutableStateOf<Job?>(null) }
-    var result by remember { mutableStateOf<Pair<Uri, String>?>(null) }
+    var result by remember { mutableStateOf<Saved?>(null) }
+    var choosing by remember { mutableStateOf(false) }                   // PDF or images?
 
     // automatic cropping of all the pictures, one after the other
     LaunchedEffect(Unit) {
@@ -88,14 +96,18 @@ private fun BatchContent(items: List<Media>, onClose: () -> Unit, onExported: ()
 
     val ready = pages.count { it.corners != null }
 
-    fun export() {
+    fun export(asImages: Boolean) {
         val list = pages
         progress = 0
         job = scope.launch {
             try {
-                val name = "Album_scan_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".pdf"
-                val uri = writePdf(ctx, name, list, look) { progress = it }
-                result = uri to name
+                val name = "Album_scan_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                result = if (asImages) {
+                    val uris = writeImages(ctx, name, list, look) { progress = it }
+                    Saved(uris, "Pictures/Album/$name" + (if (list.size > 1) "_01 … ${list.size}" else "_01") + ".jpg", "image/jpeg")
+                } else {
+                    Saved(listOf(writePdf(ctx, "$name.pdf", list, look) { progress = it }), "Documents/Album/$name.pdf", "application/pdf")
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
@@ -121,10 +133,48 @@ private fun BatchContent(items: List<Media>, onClose: () -> Unit, onExported: ()
 
     BackHandler { if (progress == null) onClose() }
 
-    fun move(i: Int, by: Int) {
-        val j = i + by
-        if (j !in pages.indices) return
-        pages = pages.toMutableList().also { val t = it[i]; it[i] = it[j]; it[j] = t }
+    // reordering: the page held by its handle follows the finger and changes places with the ones it passes
+    val listState = rememberLazyListState()
+    var dragged by remember { mutableStateOf<Long?>(null) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+
+    fun settle() {
+        val id = dragged ?: return
+        val visible = listState.layoutInfo.visibleItemsInfo
+        val me = visible.firstOrNull { it.key == id } ?: return
+        val from = pages.indexOfFirst { it.media.id == id }
+        if (me.index != from) return                              // the list has not been laid out again yet
+        val middle = me.offset + me.size / 2 + dragY
+        val other = visible.firstOrNull { it.key != id && middle >= it.offset && middle <= it.offset + it.size } ?: return
+        if (other.index !in pages.indices) return
+        val newOffset = if (other.index > from) other.offset + other.size - me.size else other.offset
+        val first = listState.firstVisibleItemIndex
+        val firstOffset = listState.firstVisibleItemScrollOffset
+        pages = pages.toMutableList().also { it.add(other.index, it.removeAt(from)) }
+        dragY += me.offset - newOffset
+        // the list follows its first item by key; keep it where it is when that item moves
+        if (from == first || other.index == first) scope.launch { listState.scrollToItem(first, firstOffset) }
+    }
+
+    // scrolls the list while a page is held near its top or bottom
+    LaunchedEffect(dragged) {
+        val id = dragged ?: return@LaunchedEffect
+        while (true) {
+            withFrameNanos { }
+            val info = listState.layoutInfo
+            val me = info.visibleItemsInfo.firstOrNull { it.key == id } ?: continue
+            val top = me.offset + dragY
+            val bottom = top + me.size
+            val step = when {
+                dragY < 0 && top < info.viewportStartOffset -> -14f
+                dragY > 0 && bottom > info.viewportEndOffset -> 14f
+                else -> 0f
+            }
+            if (step != 0f) {
+                dragY += listState.scrollBy(step)
+                settle()
+            }
+        }
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -133,11 +183,11 @@ private fun BatchContent(items: List<Media>, onClose: () -> Unit, onExported: ()
             Text(stringResource(R.string.scan_title, pages.size), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.weight(1f))
             Button(
-                onClick = { export() },
+                onClick = { choosing = true },
                 enabled = progress == null && pages.isNotEmpty() && ready == pages.size,
                 modifier = Modifier.padding(end = 8.dp),
             ) {
-                Icon(Icons.Outlined.PictureAsPdf, null, Modifier.size(18.dp))
+                Icon(Icons.Outlined.Save, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.scan_export))
             }
@@ -147,9 +197,14 @@ private fun BatchContent(items: List<Media>, onClose: () -> Unit, onExported: ()
             LinearProgressIndicator(progress = { ready / pages.size.toFloat() }, modifier = Modifier.fillMaxWidth().padding(16.dp, 4.dp))
         }
 
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             itemsIndexed(pages, key = { _, p -> p.media.id }) { i, p ->
-                Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large) {
+                val held = dragged == p.media.id
+                Surface(
+                    modifier = Modifier.zIndex(if (held) 1f else 0f).graphicsLayer { translationY = if (held) dragY else 0f },
+                    color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large,
+                    shadowElevation = if (held) 8.dp else 0.dp,
+                ) {
                     Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         PageThumb(p, look, Modifier.size(110.dp, 150.dp).clickable { editing = p.media.id })
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -162,9 +217,19 @@ private fun BatchContent(items: List<Media>, onClose: () -> Unit, onExported: ()
                                 Text(stringResource(R.string.scan_adjust))
                             }
                         }
-                        Column {
-                            IconButton({ move(i, -1) }, enabled = i > 0) { Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.scan_up)) }
-                            IconButton({ move(i, 1) }, enabled = i < pages.lastIndex) { Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.scan_down)) }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                Modifier.size(48.dp).pointerInput(p.media.id) {
+                                    fun drop() { dragged = null; dragY = 0f }
+                                    detectDragGestures(
+                                        onDragStart = { dragged = p.media.id; dragY = 0f },
+                                        onDrag = { change, amount -> change.consume(); dragY += amount.y; settle() },
+                                        onDragEnd = { drop() },
+                                        onDragCancel = { drop() },
+                                    )
+                                },
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Outlined.DragHandle, stringResource(R.string.scan_drag)) }
                             IconButton({ pages = pages.filter { it.media.id != p.media.id } }, enabled = pages.size > 1) {
                                 Icon(Icons.Outlined.Delete, stringResource(R.string.scan_remove))
                             }
@@ -183,6 +248,21 @@ private fun BatchContent(items: List<Media>, onClose: () -> Unit, onExported: ()
         }
     }
 
+    if (choosing) {
+        fun pick(asImages: Boolean) { choosing = false; export(asImages) }
+        AlertDialog(
+            onDismissRequest = { choosing = false },
+            title = { Text(stringResource(R.string.scan_format)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({ pick(false) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.scan_as_pdf)) }
+                    OutlinedButton({ pick(true) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.scan_as_image)) }
+                }
+            },
+            confirmButton = { TextButton({ choosing = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
     progress?.let { n ->
         AlertDialog(
             onDismissRequest = {},
@@ -198,22 +278,28 @@ private fun BatchContent(items: List<Media>, onClose: () -> Unit, onExported: ()
         )
     }
 
-    result?.let { (uri, name) ->
+    result?.let { (uris, path, mime) ->
         fun start(i: Intent) {
             try { ctx.startActivity(i) } catch (_: Exception) { Toast.makeText(ctx, R.string.scan_no_app, Toast.LENGTH_SHORT).show() }
         }
         AlertDialog(
             onDismissRequest = { onExported() },
             title = { Text(stringResource(R.string.scan_saved)) },
-            text = { Text("Documents/Album/$name") },
+            text = { Text(path) },
             confirmButton = {
                 Row {
                     TextButton({
-                        start(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                        start(Intent(Intent.ACTION_VIEW).setDataAndType(uris.first(), mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
                     }) { Text(stringResource(R.string.scan_open)) }
                     TextButton({
-                        val send = Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri)
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        val send = if (uris.size == 1) {
+                            Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.first())
+                        } else {
+                            Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+                        }
+                        send.setType(mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        // the read permission reaches every page only through the clip data
+                        send.clipData = ClipData.newRawUri(null, uris.first()).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
                         start(Intent.createChooser(send, null))
                     }) { Text(stringResource(R.string.share)) }
                 }
@@ -222,6 +308,8 @@ private fun BatchContent(items: List<Media>, onClose: () -> Unit, onExported: ()
         )
     }
 }
+
+private data class Saved(val uris: List<Uri>, val path: String, val mime: String)
 
 /** The cropped and cleaned page in small. Before it is ready, a spinner. */
 @Composable
@@ -316,5 +404,39 @@ private suspend fun writePdf(
         uri
     } finally {
         if (!done) runCatching { r.delete(uri, null, null) }
+    }
+}
+
+/** Saves every page as a JPG in Pictures/Album. A failed or cancelled export leaves no file behind. */
+private suspend fun writeImages(
+    ctx: Context, name: String, pages: List<ScanPage>, look: DocumentScan.Look, onPage: suspend (Int) -> Unit,
+): List<Uri> = withContext(Dispatchers.IO) {
+    val r = ctx.contentResolver
+    val uris = ArrayList<Uri>()
+    var done = false
+    try {
+        pages.forEachIndexed { i, p ->
+            ensureActive()
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name + "_" + String.format(Locale.US, "%02d", i + 1) + ".jpg")
+                put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Album")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = r.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values) ?: error("no file")
+            uris.add(uri)
+            val source = loadEditBitmap(ctx, p.media.uri, 3072)
+            val page = buildPage(source, p.corners ?: WholePicture, look, 2200)
+            (r.openOutputStream(uri) ?: error("no stream")).use { check(page.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
+            if (page !== source) page.recycle()
+            source.recycle()
+            withContext(Dispatchers.Main) { onPage(i + 1) }
+        }
+        ensureActive()
+        uris.forEach { r.update(it, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) }
+        done = true
+        uris
+    } finally {
+        if (!done) uris.forEach { runCatching { r.delete(it, null, null) } }
     }
 }

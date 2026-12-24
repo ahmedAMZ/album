@@ -2,6 +2,8 @@ package com.album.app.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Shader
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.DashPathEffect
 import android.graphics.RectF
@@ -20,15 +22,19 @@ import android.graphics.Paint as AndroidPaint
 import android.graphics.Path as AndroidPath
 
 /** A freehand stroke. Coordinates are 0..1 of the image; [width] is a fraction of the image width. */
-data class EditStroke(val color: Int, val width: Float, val pts: List<Offset>)
+data class EditStroke(val color: Int, val width: Float, val pts: List<Offset>, val mosaic: Boolean = false)
 
 /** A text label. [x]/[y] is its centre (0..1 of the image); [size] is the text height as a fraction of the image width. */
 data class EditText(val id: Long, val text: String, val x: Float, val y: Float, val size: Float, val color: Int)
 
 enum class FilterPreset { NONE, MONO, SEPIA, VIVID, COOL, WARM, FADE }
 
-data class Adjustments(val brightness: Float = 0f, val contrast: Float = 1f, val saturation: Float = 1f) {
-    val isDefault get() = brightness == 0f && contrast == 1f && saturation == 1f
+data class Adjustments(val brightness: Float = 0f, val contrast: Float = 1f, val saturation: Float = 1f,
+    val exposure: Float = 0f, val warmth: Float = 0f, val tint: Float = 0f, val fade: Float = 0f,
+    val skin: Float = 0f, val hdr: Float = 0f, val shadows: Float = 0f, val highlights: Float = 0f,
+    val sharpness: Float = 0f, val vignette: Float = 0f,
+) {
+    val isDefault get() = this == Adjustments()
 }
 
 // ---------------------------------------------------------------- colour
@@ -69,9 +75,15 @@ fun colorMatrixFor(p: FilterPreset, a: Adjustments): FloatArray {
         FilterPreset.WARM -> cm.setScale(1.1f, 1f, 0.9f, 1f)
         FilterPreset.FADE -> { cm.postConcat(contrastM(0.85f)); cm.postConcat(translateM(18f)) }
     }
+    val light = Math.pow(2.0, a.exposure.toDouble()).toFloat()
+    cm.postConcat(AndroidColorMatrix().apply {
+        setScale(light * (1 + 0.18f * a.warmth + 0.06f * a.tint), light * (1 - 0.12f * a.tint), light * (1 - 0.18f * a.warmth + 0.06f * a.tint), 1f)
+    })
     cm.postConcat(AndroidColorMatrix().apply { setSaturation(a.saturation) })
     cm.postConcat(contrastM(a.contrast))
     cm.postConcat(translateM(a.brightness * 255f))
+    cm.postConcat(contrastM(1 - 0.25f * a.fade))
+    cm.postConcat(translateM(30f * a.fade))
     return cm.array.copyOf()
 }
 
@@ -162,14 +174,25 @@ fun eraseAt(
 /** Draws strokes and texts onto [c], scaled to a w x h surface. Used for both the live preview and the export. */
 fun drawAnnotations(
     c: AndroidCanvas, w: Float, h: Float, strokes: List<EditStroke>, texts: List<EditText>, selectedId: Long? = null,
+    pixels: Bitmap? = null, matrix: FloatArray? = null,
 ) {
+    // a mosaic stroke is painted with the photo itself in big square blocks, with the same filter as the photo
+    val blocks = pixels?.let { small ->
+        BitmapShader(small, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(AndroidMatrix().apply { setScale(w / small.width, h / small.height) })
+        }
+    }
+    val blockFilter = matrix?.let { ColorMatrixColorFilter(AndroidColorMatrix(it)) }
     val sp = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
         strokeCap = AndroidPaint.Cap.ROUND
         strokeJoin = AndroidPaint.Join.ROUND
     }
     for (s in strokes) {
         if (s.pts.isEmpty()) continue
-        sp.color = s.color
+        sp.color = if (s.mosaic) 0xFF000000.toInt() else s.color
+        sp.shader = if (s.mosaic) blocks else null
+        sp.colorFilter = if (s.mosaic) blockFilter else null
+        sp.isFilterBitmap = false                           // keeps the blocks sharp
         sp.strokeWidth = s.width * w
         if (s.pts.size == 1) {
             sp.style = AndroidPaint.Style.FILL
@@ -209,7 +232,24 @@ fun renderEdit(base: Bitmap, matrix: FloatArray, strokes: List<EditStroke>, text
     val c = AndroidCanvas(out)
     val p = AndroidPaint(AndroidPaint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(AndroidColorMatrix(matrix)) }
     c.drawBitmap(base, 0f, 0f, p)
-    drawAnnotations(c, base.width.toFloat(), base.height.toFloat(), strokes, texts)
+    val pixels = if (strokes.any { it.mosaic }) pixelate(base) else null
+    drawAnnotations(c, base.width.toFloat(), base.height.toFloat(), strokes, texts, pixels = pixels, matrix = matrix)
+    return out
+}
+
+/** [src] shrunk to about 48 blocks on its long side. Halving step by step averages every pixel into its block. */
+fun pixelate(src: Bitmap, blocks: Int = 48): Bitmap {
+    val k = minOf(1f, blocks.toFloat() / maxOf(src.width, src.height))
+    val w = (src.width * k).roundToInt().coerceAtLeast(1)
+    val h = (src.height * k).roundToInt().coerceAtLeast(1)
+    var cur = src
+    while (cur.width / 2 > w && cur.height / 2 > h) {
+        val next = Bitmap.createScaledBitmap(cur, cur.width / 2, cur.height / 2, true)
+        if (cur !== src) cur.recycle()
+        cur = next
+    }
+    val out = Bitmap.createScaledBitmap(cur, w, h, true)
+    if (cur !== src && cur !== out) cur.recycle()
     return out
 }
 
