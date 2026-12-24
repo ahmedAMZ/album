@@ -69,6 +69,9 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.ui.PlayerView
+import androidx.compose.material.icons.outlined.Deselect
+import androidx.compose.material.icons.outlined.SelectAll
+import com.album.app.util.formatDuration
 import com.album.app.R
 import com.album.app.data.Vault
 import com.album.app.data.VaultItem
@@ -343,7 +346,14 @@ private fun ForgotFlow(onFinished: () -> Unit, onClose: () -> Unit) {
 private fun VaultHome(onClose: () -> Unit, onChangePattern: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val list = Vault.items.sortedByDescending { it.taken }
+    val everything = Vault.items.sortedByDescending { it.taken }
+    var filter by remember { mutableIntStateOf(0) }          // 0 all, 1 photos, 2 videos
+    val list = when (filter) {
+        1 -> everything.filter { !it.isVideo }
+        2 -> everything.filter { it.isVideo }
+        else -> everything
+    }
+    var askRestoreAll by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var viewing by remember { mutableIntStateOf(-1) }
     var askDelete by remember { mutableStateOf<List<VaultItem>?>(null) }
@@ -375,10 +385,14 @@ private fun VaultHome(onClose: () -> Unit, onChangePattern: () -> Unit) {
                 IconButton({ if (selected.isNotEmpty()) selected = emptySet() else onClose() }) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                 }
-                Text(
-                    if (selected.isNotEmpty()) stringResource(R.string.vault_selected, selected.size) else stringResource(R.string.vault_title),
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.vault_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (selected.isNotEmpty()) stringResource(R.string.vault_selected, selected.size)
+                        else stringResource(R.string.items_count, everything.size),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Box {
                     IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, null) }
                     DropdownMenu(menu, { menu = false }) {
@@ -395,7 +409,19 @@ private fun VaultHome(onClose: () -> Unit, onChangePattern: () -> Unit) {
                     }
                 }
             }
-            if (list.isEmpty()) {
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (everything.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(R.string.hid_all, R.string.hid_photos, R.string.hid_videos).forEachIndexed { i, label ->
+                        FilterChip(filter == i, { filter = i; selected = emptySet() }, label = { Text(stringResource(label)) })
+                    }
+                }
+            }
+            if (everything.isNotEmpty() && list.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.hid_nothing_here), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else if (list.isEmpty()) {
                 Column(
                     Modifier.weight(1f).fillMaxWidth().padding(32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
@@ -408,8 +434,8 @@ private fun VaultHome(onClose: () -> Unit, onChangePattern: () -> Unit) {
                 }
             } else {
                 LazyVerticalGrid(
-                    GridCells.Fixed(3), Modifier.weight(1f),
-                    contentPadding = PaddingValues(start = 2.dp, end = 2.dp, bottom = 96.dp),
+                    GridCells.Adaptive(104.dp), Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     items(list, key = { it.id }) { item ->
@@ -424,17 +450,26 @@ private fun VaultHome(onClose: () -> Unit, onChangePattern: () -> Unit) {
                     }
                 }
             }
-        }
-
-        if (selected.isNotEmpty()) {
-            val targets = list.filter { it.id in selected }
-            Surface(
-                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp),
-                shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 10.dp,
-            ) {
-                Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                    IconButton({ restore(targets) }, enabled = !busy) { Icon(Icons.Outlined.Restore, stringResource(R.string.vault_restore)) }
-                    IconButton({ askDelete = targets }, enabled = !busy) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
+            if (everything.isNotEmpty()) {
+                val targets = list.filter { it.id in selected }
+                val allPicked = list.isNotEmpty() && targets.size == list.size
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
+                    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(8.dp)) {
+                        BarAction(
+                            if (allPicked) Icons.Outlined.Deselect else Icons.Outlined.SelectAll,
+                            stringResource(if (allPicked) R.string.hid_select_none else R.string.hid_select_all),
+                            list.isNotEmpty() && !busy, Modifier.weight(1f),
+                        ) { selected = if (allPicked) emptySet() else list.mapTo(HashSet()) { it.id } }
+                        BarAction(Icons.Outlined.Restore, stringResource(R.string.vault_restore_short), targets.isNotEmpty() && !busy, Modifier.weight(1f)) {
+                            restore(targets)
+                        }
+                        BarAction(Icons.Outlined.LockOpen, stringResource(R.string.vault_restore_all), !busy, Modifier.weight(1f)) {
+                            askRestoreAll = true
+                        }
+                        BarAction(Icons.Outlined.Delete, stringResource(R.string.delete), targets.isNotEmpty() && !busy, Modifier.weight(1f)) {
+                            askDelete = targets
+                        }
+                    }
                 }
             }
         }
@@ -446,6 +481,18 @@ private fun VaultHome(onClose: () -> Unit, onChangePattern: () -> Unit) {
                 onDelete = { askDelete = listOf(it) },
             )
         }
+    }
+
+    if (askRestoreAll) {
+        AlertDialog(
+            onDismissRequest = { askRestoreAll = false },
+            title = { Text(stringResource(R.string.vault_restore_all)) },
+            text = { Text(stringResource(R.string.vault_restore_all_body, everything.size)) },
+            confirmButton = {
+                TextButton({ askRestoreAll = false; restore(everything.toList()) }) { Text(stringResource(R.string.vault_restore)) }
+            },
+            dismissButton = { TextButton({ askRestoreAll = false }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
 
     askDelete?.let { targets ->
@@ -476,7 +523,14 @@ private fun VaultCell(item: VaultItem, selected: Boolean, selecting: Boolean, on
     ) {
         bmp?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         if (item.isVideo) {
-            Icon(Icons.Filled.PlayCircle, null, Modifier.align(Alignment.BottomStart).padding(6.dp).size(20.dp), tint = Color.White)
+            Row(
+                Modifier.align(Alignment.BottomStart).padding(5.dp).clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.PlayCircle, null, Modifier.size(14.dp), tint = Color.White)
+                Text(formatDuration(item.durationMs), style = MaterialTheme.typography.labelSmall, color = Color.White)
+            }
         }
         if (selected) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
         if (selecting) {

@@ -8,6 +8,11 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
@@ -15,7 +20,6 @@ import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
@@ -46,6 +50,23 @@ private fun sampleIntent(sample: Media?, video: Boolean): Intent {
         .putExtra(com.album.app.EXTRA_DEFAULT_VIEWER_SETUP, true)
 }
 
+/** Who opens one kind of file now, and whether Album is offered for it at all. */
+private data class ViewerState(val current: String?, val currentName: String, val offered: Boolean)
+
+private fun viewerState(ctx: Context, intent: Intent): ViewerState {
+    val pm = ctx.packageManager
+    val current = defaultViewer(ctx, intent)
+    val name = current?.let { pkg ->
+        runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+    }.orEmpty()
+    val offered = pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        .any { it.activityInfo.packageName == ctx.packageName }
+    return ViewerState(current, name, offered)
+}
+
+private fun openAppInfo(ctx: Context, pkg: String) =
+    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+
 /** Settings row + dialog: make Album the default app for photos and for videos. */
 @Composable
 fun DefaultAppItem(vm: MainViewModel) {
@@ -61,7 +82,7 @@ fun DefaultAppItem(vm: MainViewModel) {
             onDismissRequest = { show = false },
             title = { Text(stringResource(R.string.default_app_title)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(stringResource(R.string.default_app_how))
                     DefaultRow(vm, video = false)
                     DefaultRow(vm, video = true)
@@ -79,37 +100,58 @@ private fun DefaultRow(vm: MainViewModel, video: Boolean) {
     var resumes by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumes++ }       // re-check after coming back from the system
     val sample = remember(media, video) { media.firstOrNull { it.isVideo == video } }
-    val current = remember(sample, resumes) { defaultViewer(ctx, sampleIntent(sample, video)) }
-    val mine = current == ctx.packageName
-    ListItem(
-        headlineContent = { Text(stringResource(if (video) R.string.default_app_videos else R.string.default_app_images)) },
-        supportingContent = {
-            Text(
-                stringResource(
-                    when {
-                        mine -> R.string.default_app_is_album
-                        current != null -> R.string.default_app_other
-                        else -> R.string.default_app_choose
-                    },
-                ),
-            )
-        },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.clickable(enabled = !mine) {
-            try {
-                if (current != null) {
-                    // another app holds the default: only the user can clear it, on that app's info page
-                    Toast.makeText(ctx, R.string.default_app_clear, Toast.LENGTH_LONG).show()
-                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$current")))
-                } else if (sample != null) {
-                    // a plain VIEW (no createChooser) is what offers "Just once / Always"
-                    ctx.startActivity(sampleIntent(sample, video))
-                } else {
-                    Toast.makeText(ctx, R.string.default_app_empty, Toast.LENGTH_LONG).show()
-                }
-            } catch (_: Exception) {
-                Toast.makeText(ctx, R.string.default_app_failed, Toast.LENGTH_LONG).show()
+    val state = remember(sample, resumes) { viewerState(ctx, sampleIntent(sample, video)) }
+    val mine = state.current == ctx.packageName
+    val other = state.current?.takeIf { !mine }
+
+    fun launch(block: () -> Unit) {
+        try { block() } catch (_: Exception) { Toast.makeText(ctx, R.string.default_app_failed, Toast.LENGTH_LONG).show() }
+    }
+    fun openSample(list: Boolean) {
+        if (sample == null) {
+            Toast.makeText(ctx, R.string.default_app_empty, Toast.LENGTH_LONG).show()
+            return
+        }
+        val i = sampleIntent(sample, video)
+        // the chooser always lists every app that can open the file; only a plain VIEW offers "Always"
+        launch { ctx.startActivity(if (list) Intent.createChooser(i, null) else i) }
+    }
+
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        Text(
+            stringResource(if (video) R.string.default_app_videos else R.string.default_app_images),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            when {
+                mine -> stringResource(R.string.default_app_is_album)
+                other != null -> stringResource(R.string.default_app_other, state.currentName)
+                else -> stringResource(R.string.default_app_none)
+            },
+            color = if (mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            stringResource(if (state.offered) R.string.default_app_offered else R.string.default_app_not_offered),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (state.offered) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+        )
+        if (!mine) {
+            Button(
+                {
+                    if (other != null) {
+                        // only the user can clear another app's default, on that app's info page
+                        Toast.makeText(ctx, R.string.default_app_clear, Toast.LENGTH_LONG).show()
+                        launch { openAppInfo(ctx, other) }
+                    } else openSample(list = false)
+                },
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+            ) {
+                Text(
+                    if (other != null) stringResource(R.string.default_app_clear_button, state.currentName)
+                    else stringResource(R.string.default_app_set),
+                )
             }
-        },
-    )
+        }
+        TextButton({ openSample(list = true) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.default_app_list)) }
+    }
 }

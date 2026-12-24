@@ -32,9 +32,9 @@ class ViewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Android launches the selected handler once after the user taps "Always".
-        // This launch only completes default-app setup; do not display the sample media.
+        // Settings > Default app opened Album with a sample file: say that it worked and go back to Settings.
         if (intent?.getBooleanExtra(EXTRA_DEFAULT_VIEWER_SETUP, false) == true) {
+            android.widget.Toast.makeText(this, R.string.default_app_opened, android.widget.Toast.LENGTH_LONG).show()
             finish()
             return
         }
