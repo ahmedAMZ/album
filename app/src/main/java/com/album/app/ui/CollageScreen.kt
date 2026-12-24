@@ -10,6 +10,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -28,7 +32,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import android.graphics.Canvas as AndroidCanvas
 
-private const val MAX_PHOTOS = 6
+private const val MAX_PHOTOS = 9
 
 /** The shapes offered for [n] photos; every cell is (left, top, right, bottom) as fractions of the collage. */
 private fun layouts(n: Int): List<List<RectF>> {
@@ -43,23 +47,65 @@ private fun layouts(n: Int): List<List<RectF>> {
     return listOf(side, flip(side), bigTop, flip(bigTop), bigBottom, twoRows, flip(twoRows)).distinct()
 }
 
+/** Every shape offered: the free ones for 2 to 6 photos, then plain grids of squares. */
+private val Templates: List<List<RectF>> = (2..6).flatMap { layouts(it) } +
+    listOf(2 to 2, 3 to 2, 2 to 3, 3 to 3).map { (cols, rows) ->
+        List(cols * rows) {
+            val x = it % cols
+            val y = it / cols
+            RectF(x / cols.toFloat(), y / rows.toFloat(), (x + 1) / cols.toFloat(), (y + 1) / rows.toFloat())
+        }
+    }
+
 private val Shapes = listOf("1:1" to 1f, "4:5" to 0.8f, "9:16" to 9f / 16f, "16:9" to 16f / 9f)
 
-/** Draws the photos into their cells (centre cropped) on a white w x h surface. Used for preview and result. */
-private fun drawCollage(c: AndroidCanvas, w: Float, h: Float, photos: List<Bitmap>, cells: List<RectF>, gap: Float) {
-    val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+/** Where a cell lands on a w x h collage: [gap] between neighbours, [border] around everything (fractions of w). */
+private fun place(cell: RectF, w: Float, h: Float, gap: Float, border: Float): RectF {
+    val edge = border * w
     val half = gap * w / 2f
+    val aw = w - 2 * edge
+    val ah = h - 2 * edge
+    return RectF(
+        edge + cell.left * aw + if (cell.left > 0.001f) half else 0f,
+        edge + cell.top * ah + if (cell.top > 0.001f) half else 0f,
+        edge + cell.right * aw - if (cell.right < 0.999f) half else 0f,
+        edge + cell.bottom * ah - if (cell.bottom < 0.999f) half else 0f,
+    )
+}
+
+/** Draws the photos into their cells (centre cropped) on white; a cell without a photo is grey with a plus. */
+private fun drawCollage(c: AndroidCanvas, w: Float, h: Float, photos: List<Bitmap>, cells: List<RectF>, gap: Float, border: Float) {
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     c.drawRect(0f, 0f, w, h, Paint().apply { color = android.graphics.Color.WHITE })
-    photos.zip(cells).forEach { (b, cell) ->
-        // the same border around the collage as between two photos
-        val dst = RectF(half + cell.left * (w - 2 * half) + half, half + cell.top * (h - 2 * half) + half,
-            half + cell.right * (w - 2 * half) - half, half + cell.bottom * (h - 2 * half) - half)
-        val k = maxOf(dst.width() / b.width, dst.height() / b.height)
-        val sw = (dst.width() / k).toInt()
-        val sh = (dst.height() / k).toInt()
-        val x = (b.width - sw) / 2
-        val y = (b.height - sh) / 2
-        c.drawBitmap(b, Rect(x, y, x + sw, y + sh), dst, paint)
+    cells.forEachIndexed { i, cell ->
+        val dst = place(cell, w, h, gap, border)
+        val b = photos.getOrNull(i)
+        if (b == null) {
+            c.drawRect(dst, Paint().apply { color = 0xFFBDBDBD.toInt() })
+            val arm = minOf(dst.width(), dst.height()) * 0.12f
+            val line = Paint().apply { color = android.graphics.Color.WHITE; strokeWidth = arm / 4 }
+            c.drawLine(dst.centerX() - arm, dst.centerY(), dst.centerX() + arm, dst.centerY(), line)
+            c.drawLine(dst.centerX(), dst.centerY() - arm, dst.centerX(), dst.centerY() + arm, line)
+        } else {
+            val k = maxOf(dst.width() / b.width, dst.height() / b.height)
+            val sw = (dst.width() / k).toInt()
+            val sh = (dst.height() / k).toInt()
+            val x = (b.width - sw) / 2
+            val y = (b.height - sh) / 2
+            c.drawBitmap(b, Rect(x, y, x + sw, y + sh), dst, paint)
+        }
+    }
+}
+
+/** A small drawing of a shape, to choose it by eye. */
+@Composable
+private fun TemplateIcon(cells: List<RectF>, selected: Boolean, onClick: () -> Unit) {
+    val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+    Canvas(Modifier.size(52.dp).clickable(onClick = onClick).padding(4.dp)) {
+        cells.forEach {
+            val r = place(it, size.width, size.height, 0.08f, 0f)
+            drawRect(color, Offset(r.left, r.top), Size(r.width(), r.height()))
+        }
     }
 }
 
@@ -71,6 +117,7 @@ fun CollageScreen(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Unit
     var layout by remember { mutableIntStateOf(0) }
     var shape by remember { mutableIntStateOf(0) }
     var gap by remember { mutableFloatStateOf(0.015f) }
+    var border by remember { mutableFloatStateOf(0.015f) }
     var picked by remember { mutableStateOf<Int?>(null) }        // first photo of a swap
     var loading by remember { mutableStateOf(false) }
 
@@ -78,27 +125,26 @@ fun CollageScreen(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Unit
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         loading = true
         scope.launch {
-            val added = uris.take(MAX_PHOTOS - 1).mapNotNull {
+            val added = uris.take(MAX_PHOTOS - photos.size).mapNotNull {
                 try { loadEditBitmap(ctx, it, 1600) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
             }
-            if (added.size < minOf(uris.size, MAX_PHOTOS - 1)) Toast.makeText(ctx, R.string.load_failed, Toast.LENGTH_SHORT).show()
-            photos = listOf(source) + added
-            layout = 0; picked = null; loading = false
+            if (added.size < minOf(uris.size, MAX_PHOTOS - photos.size)) Toast.makeText(ctx, R.string.load_failed, Toast.LENGTH_SHORT).show()
+            photos = (photos + added).take(MAX_PHOTOS)
+            picked = null; loading = false
         }
     }
     fun pick() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
 
     BackHandler { onCancel() }
 
-    val all = layouts(photos.size.coerceAtLeast(2))
-    val cells = all[layout.coerceIn(0, all.lastIndex)]
+    val cells = Templates[layout]
     val ratio = Shapes[shape].second
 
     fun done() {
         val w = if (ratio >= 1f) 3072 else (3072 * ratio).toInt()
         val h = (w / ratio).toInt()
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        drawCollage(AndroidCanvas(out), w.toFloat(), h.toFloat(), photos, cells, gap)
+        drawCollage(AndroidCanvas(out), w.toFloat(), h.toFloat(), photos, cells, gap, border)
         onDone(out)
     }
 
@@ -108,18 +154,32 @@ fun CollageScreen(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Unit
                 TextButton(onCancel) { Text(stringResource(R.string.cancel)) }
                 Spacer(Modifier.weight(1f))
                 OutlinedButton({ pick() }, enabled = !loading) { Text(stringResource(R.string.collage_pick)) }
-                Button({ done() }, enabled = !loading && photos.size > 1) { Text(stringResource(R.string.ok)) }
+                Button({ done() }, enabled = !loading && photos.size >= cells.size) { Text(stringResource(R.string.ok)) }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Canvas(
                     Modifier.fillMaxSize().pointerInput(photos, cells, ratio) {
-                        detectTapGestures { o ->
+                        fun cellAt(o: Offset): Int {
                             val w = minOf(size.width.toFloat(), size.height * ratio)
                             val h = w / ratio
                             val x = (o.x - (size.width - w) / 2f) / w
                             val y = (o.y - (size.height - h) / 2f) / h
-                            val i = cells.indexOfFirst { it.contains(x, y) }
-                            if (i !in photos.indices) return@detectTapGestures
+                            return cells.indexOfFirst { it.contains(x, y) }
+                        }
+                        // holding a photo takes it out of the grid
+                        detectTapGestures(onLongPress = { o ->
+                            val i = cellAt(o)
+                            if (i in photos.indices && photos.size > 1) {
+                                photos = photos.filterIndexed { n, _ -> n != i }
+                                picked = null
+                            }
+                        }) { o ->
+                            val i = cellAt(o)
+                            if (i < 0) return@detectTapGestures
+                            if (i >= photos.size) {
+                                if (!loading) pick()
+                                return@detectTapGestures
+                            }
                             val j = picked
                             if (j == null) picked = i
                             else {
@@ -135,23 +195,29 @@ fun CollageScreen(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Unit
                         val nc = cv.nativeCanvas
                         nc.save()
                         nc.translate((size.width - w) / 2f, (size.height - h) / 2f)
-                        drawCollage(nc, w, h, photos, cells, gap)
+                        drawCollage(nc, w, h, photos, cells, gap, border)
                         nc.restore()
                     }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             Text(
-                stringResource(if (photos.size < 2) R.string.collage_hint else if (picked == null) R.string.collage_swap else R.string.collage_swap_second),
+                stringResource(if (photos.size < cells.size) R.string.collage_hint else if (picked == null) R.string.collage_swap else R.string.collage_swap_second),
                 style = MaterialTheme.typography.bodySmall,
             )
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                all.indices.forEach { i -> FilterChip(layout == i, { layout = i; picked = null }, { Text("${i + 1}") }) }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Templates.forEachIndexed { i, t -> TemplateIcon(t, layout == i) { layout = i; picked = null } }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Shapes.forEachIndexed { i, s -> FilterChip(shape == i, { shape = i }, { Text(s.first) }) }
             }
-            Slider(gap, { gap = it }, valueRange = 0f..0.05f)
+            listOf(Triple(R.string.collage_gap, gap) { v: Float -> gap = v }, Triple(R.string.collage_border, border) { v: Float -> border = v })
+                .forEach { (label, value, set) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${stringResource(label)} ${(value * 1000).toInt()}", Modifier.width(120.dp), style = MaterialTheme.typography.labelLarge)
+                        Slider(value, set, Modifier.weight(1f), valueRange = 0f..0.06f)
+                    }
+                }
         }
     }
 }

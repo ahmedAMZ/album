@@ -458,7 +458,7 @@
         <item>الماسح: الحفظ كملف PDF أو كصور JPG.</item>
         <item>الماسح: إعادة ترتيب الصفحات بالسحب.</item>
         <item>محرر الصور: قلم فسيفساء لبكسلة أجزاء من الصورة.</item>
-        <item>محرر الصور: شبكة لتجميع حتى 6 صور بأشكال مختلفة.</item>
+        <item>محرر الصور: شبكة لتجميع حتى 9 صور بأشكال مختلفة.</item>
         <item>محرر الصور: تعديلات جديدة مثل الدفء ولون البشرة وتأثير HDR والظلال والحدة، مع زر تلقائي.</item>
         <item>محرر الصور: الضغط المطوّل على الصورة في الفلاتر أو الضبط يعرض الأصلية.</item>
         <item>محرر الفيديو: قص حر بالأبعاد التي تختارها.</item>
@@ -497,8 +497,8 @@
     <string name="tool_mosaic">فسيفساء</string>
     <string name="tool_grid">شبكة</string>
     <string name="collage_pick">إضافة صور</string>
-    <string name="collage_hint">اختر حتى 5 صور إضافية</string>
-    <string name="collage_swap">اضغط على صورتين لتبديل مكانهما</string>
+    <string name="collage_hint">اضغط على مربع فارغ لإضافة الصور</string>
+    <string name="collage_swap">اضغط على صورتين للتبديل، واضغط مطولاً لحذف صورة</string>
     <string name="collage_swap_second">اضغط على الصورة الثانية</string>
     <string name="adj_exposure">التعريض</string>
     <string name="adj_warm">الدفء</string>
@@ -535,4 +535,6 @@
     <string name="magic_remove">إزالة</string>
     <string name="magic_undo">تراجع</string>
     <string name="magic_failed">تعذرت الإزالة، جرّب مساحة أصغر</string>
+    <string name="collage_gap">المسافة</string>
+    <string name="collage_border">الإطار</string>
 </resources>

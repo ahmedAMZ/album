@@ -458,7 +458,7 @@
         <item>Scanner: save as one PDF or as JPG images.</item>
         <item>Scanner: drag pages to reorder them.</item>
         <item>Photo editor: a mosaic pen to pixelate parts of a picture.</item>
-        <item>Photo editor: a grid to combine up to 6 photos in different layouts.</item>
+        <item>Photo editor: a grid to combine up to 9 photos in different layouts.</item>
         <item>Photo editor: new adjustments such as warmth, skin tone, HDR effect, shadows and sharpness, plus an Auto button.</item>
         <item>Photo editor: hold the picture in Filters or Adjust to see the original.</item>
         <item>Video editor: a free crop box with any size you choose.</item>
@@ -497,8 +497,8 @@
     <string name="tool_mosaic">Mosaic</string>
     <string name="tool_grid">Grid</string>
     <string name="collage_pick">Add photos</string>
-    <string name="collage_hint">Pick up to 5 more photos</string>
-    <string name="collage_swap">Tap two photos to swap them</string>
+    <string name="collage_hint">Tap an empty square to add photos</string>
+    <string name="collage_swap">Tap two photos to swap them, hold one to remove it</string>
     <string name="collage_swap_second">Tap the second photo</string>
     <string name="adj_exposure">Exposure</string>
     <string name="adj_warm">Warm</string>
@@ -535,4 +535,6 @@
     <string name="magic_remove">Remove</string>
     <string name="magic_undo">Undo</string>
     <string name="magic_failed">Could not remove it, try a smaller area</string>
+    <string name="collage_gap">Spacing</string>
+    <string name="collage_border">Border</string>
 </resources>
