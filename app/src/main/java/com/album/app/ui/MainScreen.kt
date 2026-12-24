@@ -329,13 +329,15 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     }
 
     val gridPadding = PaddingValues(top = topInset + TOP_BAR_HEIGHT, bottom = bottomInset + 112.dp)
+    val glass = LocalGlassSource.current
 
     Box(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).nestedScroll(nested),
     ) {
         HorizontalPager(
             state = st.pager,
-            modifier = Modifier.fillMaxSize().graphicsLayer { translationY = pullDistance * 0.35f },
+            modifier = Modifier.fillMaxSize().graphicsLayer { translationY = pullDistance * 0.35f }
+                .glassSource(if (st.showTrash) null else glass),
             beyondViewportPageCount = 1,
             userScrollEnabled = !selecting && folder == null && !st.showTrash,
         ) { p ->
@@ -419,7 +421,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
         // ---- The Trash: a page of its own, completely separate from the Folders tab ----
         AnimatedVisibility(visible = st.showTrash, enter = fadeIn(tween(180)), exit = fadeOut(tween(140))) {
             val trashEntries = remember(trash, settings.group, settings.sort) { buildEntries(trash, settings.group, settings.sort) }
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Box(Modifier.fillMaxSize().glassSource(glass).background(MaterialTheme.colorScheme.background)) {
                 GridPage(
                     vm, trashEntries, loaded, st.trashGrid, "trash", settings, selected, gridPadding, true,
                     stringResource(R.string.trash), stringResource(R.string.trash_subtitle, trash.size),
@@ -533,11 +535,13 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                 }
             } else {
                 Surface(
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).padding(bottom = 16.dp),
+                    modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).padding(bottom = 16.dp)
+                        .liquidGlass(CircleShape, glass),
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 6.dp,
-                    shadowElevation = 10.dp,
+                    color = glassColor(MaterialTheme.colorScheme.surfaceContainerHigh, glass),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    tonalElevation = if (Glass.enabled) 0.dp else 6.dp,
+                    shadowElevation = if (Glass.enabled) 0.dp else 10.dp,
                 ) {
                     Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (selectingFolders) {
@@ -770,12 +774,13 @@ private fun GridPage(
 
 @Composable
 private fun CircleBarButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+    val glass = LocalGlassSource.current
     Surface(
         onClick = onClick, shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        color = glassColor(MaterialTheme.colorScheme.surfaceContainerHighest, glass),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shadowElevation = 2.dp,
-        modifier = Modifier.size(44.dp),
+        shadowElevation = if (Glass.enabled) 0.dp else 2.dp,
+        modifier = Modifier.size(44.dp).liquidGlass(CircleShape, glass),
     ) {
         Box(contentAlignment = Alignment.Center) { Icon(icon, description) }
     }
@@ -851,12 +856,15 @@ private fun SelectionBar(title: String, topInset: Dp, onClose: () -> Unit, actio
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FloatingNavBar(current: Int, onSelect: (Int) -> Unit) {
+    val glass = LocalGlassSource.current
     Surface(
-        modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).padding(bottom = 16.dp),
+        modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).padding(bottom = 16.dp)
+            .liquidGlass(CircleShape, glass),
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shadowElevation = 10.dp,
+        color = glassColor(MaterialTheme.colorScheme.surfaceContainerHigh, glass),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = if (Glass.enabled) 0.dp else 6.dp,
+        shadowElevation = if (Glass.enabled) 0.dp else 10.dp,
     ) {
         Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             tabs.forEachIndexed { i, t ->

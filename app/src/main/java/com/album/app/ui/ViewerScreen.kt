@@ -167,8 +167,11 @@ fun ViewerScreen(
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
+        // video is drawn on its own surface, which cannot be seen through: glass is used on pictures only
+        val glassLayer = rememberGlassSource()
+        val glass = glassLayer.takeUnless { cur.isVideo }
         HorizontalPager(
-            state = pager, modifier = Modifier.fillMaxSize(), pageSpacing = 12.dp,
+            state = pager, modifier = Modifier.fillMaxSize().glassSource(glass), pageSpacing = 12.dp,
             key = { items[it].id },
         ) { i ->
             val m = items[i]
@@ -215,8 +218,8 @@ fun ViewerScreen(
             enter = slideInVertically(tween(160)) { it } + fadeIn(tween(140)), exit = slideOutVertically(tween(110)) { it } + fadeOut(tween(90)),
         ) {
             Surface(
-                Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
-                shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp).liquidGlass(CircleShape, glass),
+                shape = CircleShape, color = glassColor(MaterialTheme.colorScheme.surfaceContainerHigh, glass),
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ) {
                 Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

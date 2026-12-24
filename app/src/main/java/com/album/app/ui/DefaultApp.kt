@@ -72,6 +72,7 @@ private fun openAppInfo(ctx: Context, pkg: String) =
 fun DefaultAppItem(vm: MainViewModel) {
     var show by remember { mutableStateOf(false) }
     ListItem(
+        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
         leadingContent = { Icon(Icons.Outlined.PhotoLibrary, null, tint = MaterialTheme.colorScheme.primary) },
         headlineContent = { Text(stringResource(R.string.default_app_title)) },
         supportingContent = { Text(stringResource(R.string.default_app_body)) },

@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.outlined.BlurOn
 import com.album.app.R
 import com.album.app.data.Vault
 import com.album.app.util.VaultBiometric
@@ -90,123 +91,154 @@ fun SettingsScreen(vm: MainViewModel, onOpenVault: () -> Unit, onClose: () -> Un
         } else {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 PageHeader(stringResource(R.string.settings), onClose)
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    // Tips: continue or stop for good
-                    ListItem(
-                        leadingContent = { Icon(Icons.Outlined.Lightbulb, null, tint = MaterialTheme.colorScheme.primary) },
-                        headlineContent = { Text(stringResource(R.string.tips_setting_title)) },
-                        supportingContent = { Text(stringResource(R.string.tips_setting_body)) },
-                        trailingContent = { Switch(tipsOn, { tipsOn = it; Tips.setEnabled(ctx, it) }) },
-                        modifier = Modifier.clickable { tipsOn = !tipsOn; Tips.setEnabled(ctx, tipsOn) },
-                    )
-                    // Make Album the default viewer
-                    DefaultAppItem(vm)
-                    // Private vault: switch, open, change the pattern
-                    ListItem(
-                        leadingContent = { Icon(Icons.Outlined.Shield, null, tint = MaterialTheme.colorScheme.primary) },
-                        headlineContent = { Text(stringResource(R.string.vault_title)) },
-                        supportingContent = { Text(stringResource(R.string.vault_setting_body)) },
-                        trailingContent = {
-                            Switch(Vault.enabled, { on ->
-                                if (!on) vaultOff = true
-                                else if (Vault.hasPattern) Vault.enable(true)
-                                else vaultSetup = SetupMode.FIRST      // first time: explain, then draw the pattern
-                            })
-                        },
-                        modifier = Modifier.clickable {
-                            if (Vault.enabled) vaultOff = true else if (Vault.hasPattern) Vault.enable(true) else vaultSetup = SetupMode.FIRST
-                        },
-                    )
-                    if (Vault.enabled) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                    SettingsSection(R.string.section_appearance) {
+                        // Launcher icon
+                        AppIconItem()
+                        // Liquid glass look of the floating bars
                         ListItem(
-                            leadingContent = { Icon(Icons.Outlined.LockOpen, null, tint = MaterialTheme.colorScheme.primary) },
-                            headlineContent = { Text(stringResource(R.string.vault_open)) },
-                            trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-                            modifier = Modifier.clickable { onOpenVault() },
-                        )
-                        ListItem(
-                            leadingContent = { Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.primary) },
-                            headlineContent = { Text(stringResource(R.string.vault_change_pattern)) },
-                            supportingContent = { Text(stringResource(R.string.vault_change_pattern_body)) },
-                            trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-                            modifier = Modifier.clickable { vaultSetup = SetupMode.CHANGE },
-                        )
-                        // Fingerprint as a shortcut for the pattern
-                        val bioAvailable = remember { VaultBiometric.available(ctx) }
-                        val bioTitle = stringResource(R.string.vault_bio_prompt_title)
-                        val bioEnable = stringResource(R.string.vault_bio_enable_sub)
-                        val bioCancel = stringResource(R.string.cancel)
-                        ListItem(
-                            leadingContent = { Icon(Icons.Filled.Fingerprint, null, tint = MaterialTheme.colorScheme.primary) },
-                            headlineContent = { Text(stringResource(R.string.vault_bio_title)) },
-                            supportingContent = { Text(stringResource(if (bioAvailable) R.string.vault_bio_body else R.string.vault_bio_none)) },
-                            trailingContent = {
-                                Switch(
-                                    Vault.biometric && bioAvailable,
-                                    { on ->
-                                        if (!on) Vault.useBiometric(false)
-                                        else VaultBiometric.prompt(ctx, bioTitle, bioEnable, bioCancel, onSuccess = { Vault.useBiometric(true) })   // confirm once before turning on
-                                    },
-                                    enabled = bioAvailable,
-                                )
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = { Icon(Icons.Outlined.BlurOn, null, tint = MaterialTheme.colorScheme.primary) },
+                            headlineContent = { Text(stringResource(R.string.glass_title)) },
+                            supportingContent = {
+                                Text(stringResource(if (android.os.Build.VERSION.SDK_INT >= 31) R.string.glass_body else R.string.glass_body_old))
                             },
+                            trailingContent = { Switch(Glass.enabled, { Glass.set(ctx, it) }) },
+                            modifier = Modifier.clickable { Glass.set(ctx, !Glass.enabled) },
+                        )
+                        // Tips: continue or stop for good
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = { Icon(Icons.Outlined.Lightbulb, null, tint = MaterialTheme.colorScheme.primary) },
+                            headlineContent = { Text(stringResource(R.string.tips_setting_title)) },
+                            supportingContent = { Text(stringResource(R.string.tips_setting_body)) },
+                            trailingContent = { Switch(tipsOn, { tipsOn = it; Tips.setEnabled(ctx, it) }) },
+                            modifier = Modifier.clickable { tipsOn = !tipsOn; Tips.setEnabled(ctx, tipsOn) },
                         )
                     }
-                    // Hidden pictures, videos and folders
-                    ListItem(
-                        leadingContent = { Icon(Icons.Outlined.VisibilityOff, null, tint = MaterialTheme.colorScheme.primary) },
-                        headlineContent = { Text(stringResource(R.string.hidden_title)) },
-                        supportingContent = { Text(stringResource(R.string.hidden_body, hiddenFolders.size, hiddenFiles.size)) },
-                        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-                        modifier = Modifier.clickable { showHidden = true },
-                    )
-                    // Check for updates now
-                    ListItem(
-                        leadingContent = { Icon(Icons.Outlined.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary) },
-                        headlineContent = { Text(stringResource(R.string.settings_update_title)) },
-                        supportingContent = {
-                            Text(
-                                stringResource(
-                                    when (status) {
-                                        UpdateStatus.IDLE -> R.string.settings_update_idle
-                                        UpdateStatus.CHECKING -> R.string.update_checking
-                                        UpdateStatus.UP_TO_DATE -> R.string.update_uptodate
-                                        UpdateStatus.FAILED -> R.string.update_check_failed
-                                        UpdateStatus.NOT_CONFIGURED -> R.string.update_not_configured
-                                        UpdateStatus.FOUND -> R.string.update_found
-                                    },
-                                ),
+                    SettingsSection(R.string.section_general) {
+                        // Make Album the default viewer
+                        DefaultAppItem(vm)
+                    }
+                    SettingsSection(R.string.section_protection) {
+                        // Hidden pictures, videos and folders
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = { Icon(Icons.Outlined.VisibilityOff, null, tint = MaterialTheme.colorScheme.primary) },
+                            headlineContent = { Text(stringResource(R.string.hidden_title)) },
+                            supportingContent = { Text(stringResource(R.string.hidden_body, hiddenFolders.size, hiddenFiles.size)) },
+                            trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                            modifier = Modifier.clickable { showHidden = true },
+                        )
+                        // Private vault: switch, open, change the pattern
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = { Icon(Icons.Outlined.Shield, null, tint = MaterialTheme.colorScheme.primary) },
+                            headlineContent = { Text(stringResource(R.string.vault_title)) },
+                            supportingContent = { Text(stringResource(R.string.vault_setting_body)) },
+                            trailingContent = {
+                                Switch(Vault.enabled, { on ->
+                                    if (!on) vaultOff = true
+                                    else if (Vault.hasPattern) Vault.enable(true)
+                                    else vaultSetup = SetupMode.FIRST      // first time: explain, then draw the pattern
+                                })
+                            },
+                            modifier = Modifier.clickable {
+                                if (Vault.enabled) vaultOff = true else if (Vault.hasPattern) Vault.enable(true) else vaultSetup = SetupMode.FIRST
+                            },
+                        )
+                        if (Vault.enabled) {
+                            ListItem(
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                leadingContent = { Icon(Icons.Outlined.LockOpen, null, tint = MaterialTheme.colorScheme.primary) },
+                                headlineContent = { Text(stringResource(R.string.vault_open)) },
+                                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                                modifier = Modifier.clickable { onOpenVault() },
                             )
-                        },
-                        trailingContent = {
-                            if (status == UpdateStatus.CHECKING) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
-                        },
-                        modifier = Modifier.clickable(enabled = status != UpdateStatus.CHECKING) {
-                            status = UpdateStatus.CHECKING
-                            scope.launch {
-                                when (val r = UpdateChecker.checkNow(ctx)) {
-                                    is UpdateChecker.CheckResult.Newer -> { found = r.info; status = UpdateStatus.FOUND }
-                                    UpdateChecker.CheckResult.UpToDate -> status = UpdateStatus.UP_TO_DATE
-                                    UpdateChecker.CheckResult.Failed -> status = UpdateStatus.FAILED
-                                    UpdateChecker.CheckResult.NotConfigured -> status = UpdateStatus.NOT_CONFIGURED
+                            ListItem(
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                leadingContent = { Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.primary) },
+                                headlineContent = { Text(stringResource(R.string.vault_change_pattern)) },
+                                supportingContent = { Text(stringResource(R.string.vault_change_pattern_body)) },
+                                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                                modifier = Modifier.clickable { vaultSetup = SetupMode.CHANGE },
+                            )
+                            // Fingerprint as a shortcut for the pattern
+                            val bioAvailable = remember { VaultBiometric.available(ctx) }
+                            val bioTitle = stringResource(R.string.vault_bio_prompt_title)
+                            val bioEnable = stringResource(R.string.vault_bio_enable_sub)
+                            val bioCancel = stringResource(R.string.cancel)
+                            ListItem(
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                leadingContent = { Icon(Icons.Filled.Fingerprint, null, tint = MaterialTheme.colorScheme.primary) },
+                                headlineContent = { Text(stringResource(R.string.vault_bio_title)) },
+                                supportingContent = { Text(stringResource(if (bioAvailable) R.string.vault_bio_body else R.string.vault_bio_none)) },
+                                trailingContent = {
+                                    Switch(
+                                        Vault.biometric && bioAvailable,
+                                        { on ->
+                                            if (!on) Vault.useBiometric(false)
+                                            else VaultBiometric.prompt(ctx, bioTitle, bioEnable, bioCancel, onSuccess = { Vault.useBiometric(true) })   // confirm once before turning on
+                                        },
+                                        enabled = bioAvailable,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    SettingsSection(R.string.section_updates) {
+                        // Check for updates now
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = { Icon(Icons.Outlined.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary) },
+                            headlineContent = { Text(stringResource(R.string.settings_update_title)) },
+                            supportingContent = {
+                                Text(
+                                    stringResource(
+                                        when (status) {
+                                            UpdateStatus.IDLE -> R.string.settings_update_idle
+                                            UpdateStatus.CHECKING -> R.string.update_checking
+                                            UpdateStatus.UP_TO_DATE -> R.string.update_uptodate
+                                            UpdateStatus.FAILED -> R.string.update_check_failed
+                                            UpdateStatus.NOT_CONFIGURED -> R.string.update_not_configured
+                                            UpdateStatus.FOUND -> R.string.update_found
+                                        },
+                                    ),
+                                )
+                            },
+                            trailingContent = {
+                                if (status == UpdateStatus.CHECKING) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                            },
+                            modifier = Modifier.clickable(enabled = status != UpdateStatus.CHECKING) {
+                                status = UpdateStatus.CHECKING
+                                scope.launch {
+                                    when (val r = UpdateChecker.checkNow(ctx)) {
+                                        is UpdateChecker.CheckResult.Newer -> { found = r.info; status = UpdateStatus.FOUND }
+                                        UpdateChecker.CheckResult.UpToDate -> status = UpdateStatus.UP_TO_DATE
+                                        UpdateChecker.CheckResult.Failed -> status = UpdateStatus.FAILED
+                                        UpdateChecker.CheckResult.NotConfigured -> status = UpdateStatus.NOT_CONFIGURED
+                                    }
                                 }
-                            }
-                        },
-                    )
-                    // What changed in every version
-                    ListItem(
-                        leadingContent = { Icon(Icons.Outlined.NewReleases, null, tint = MaterialTheme.colorScheme.primary) },
-                        headlineContent = { Text(stringResource(R.string.changelog_title)) },
-                        supportingContent = { Text(stringResource(R.string.changelog_body)) },
-                        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-                        modifier = Modifier.clickable { showLog = true },
-                    )
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    ListItem(
-                        leadingContent = { Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.primary) },
-                        headlineContent = { Text(stringResource(R.string.app_name)) },
-                        supportingContent = { Text(stringResource(R.string.welcome_version, versionName)) },
-                    )
+                            },
+                        )
+                        // What changed in every version
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = { Icon(Icons.Outlined.NewReleases, null, tint = MaterialTheme.colorScheme.primary) },
+                            headlineContent = { Text(stringResource(R.string.changelog_title)) },
+                            supportingContent = { Text(stringResource(R.string.changelog_body)) },
+                            trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                            modifier = Modifier.clickable { showLog = true },
+                        )
+                    }
+                    SettingsSection(R.string.section_about) {
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = { Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.primary) },
+                            headlineContent = { Text(stringResource(R.string.app_name)) },
+                            supportingContent = { Text(stringResource(R.string.welcome_version, versionName)) },
+                        )
+                    }
                 }
             }
         }
@@ -231,6 +263,21 @@ fun SettingsScreen(vm: MainViewModel, onOpenVault: () -> Unit, onClose: () -> Un
     }
 
     found?.let { info -> UpdateDialog(info) { found = null; status = UpdateStatus.IDLE } }
+}
+
+/** A titled card that groups related settings. The rows are see-through so the card colour shows. */
+@Composable
+private fun SettingsSection(title: Int, content: @Composable ColumnScope.() -> Unit) {
+    Text(
+        stringResource(title), Modifier.padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
+    )
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(Modifier.padding(vertical = 4.dp), content = content)
+    }
 }
 
 @Composable

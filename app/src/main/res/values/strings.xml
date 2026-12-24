@@ -416,4 +416,22 @@
     <string name="vault_restore_all">Restore all</string>
     <string name="vault_restore_all_body">Take all %1$d items out of the vault and return them to the gallery?</string>
     <string name="vault_restore_short">Restore</string>
+    <string name="glass_title">Liquid glass effect</string>
+    <string name="glass_body">See-through blurred bars and buttons. Turn off if scrolling feels slow.</string>
+    <string name="glass_body_old">See-through bars (blur needs Android 12 or newer)</string>
+    <string name="section_appearance">Appearance</string>
+    <string name="section_general">General</string>
+    <string name="section_protection">Protection</string>
+    <string name="section_updates">Updates</string>
+    <string name="section_about">About</string>
+    <string name="icon_title">App icon</string>
+    <string name="icon_note">It may take a few seconds to change. The app may close, and some launchers remove the old home screen shortcut.</string>
+    <string name="icon_changed">Icon changed</string>
+    <string name="icon_failed">Could not change the icon</string>
+    <string name="icon_classic">Classic</string>
+    <string name="icon_ocean">Ocean</string>
+    <string name="icon_aperture">Aperture</string>
+    <string name="icon_stack">Stack</string>
+    <string name="icon_bloom">Bloom</string>
+    <string name="icon_minimal">Minimal</string>
 </resources>

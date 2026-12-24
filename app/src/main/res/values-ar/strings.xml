@@ -416,4 +416,22 @@
     <string name="vault_restore_all">استعادة الكل</string>
     <string name="vault_restore_all_body">إخراج كل العناصر (%1$d) من الخزنة وإرجاعها إلى المعرض؟</string>
     <string name="vault_restore_short">استرجاع</string>
+    <string name="glass_title">تأثير Liquid Glass</string>
+    <string name="glass_body">أشرطة وأزرار زجاجية شفافة. أوقفه لو لاحظت بطء في التمرير.</string>
+    <string name="glass_body_old">أشرطة شفافة (التمويه يحتاج أندرويد 12 أو أحدث)</string>
+    <string name="section_appearance">المظهر</string>
+    <string name="section_general">عام</string>
+    <string name="section_protection">الحماية</string>
+    <string name="section_updates">التحديثات</string>
+    <string name="section_about">حول التطبيق</string>
+    <string name="icon_title">أيقونة التطبيق</string>
+    <string name="icon_note">قد يستغرق التغيير ثوانٍ وقد يُغلق التطبيق. بعض الواجهات تزيل الاختصار القديم من الشاشة الرئيسية.</string>
+    <string name="icon_changed">تم تغيير الأيقونة</string>
+    <string name="icon_failed">تعذر تغيير الأيقونة</string>
+    <string name="icon_classic">كلاسيك</string>
+    <string name="icon_ocean">محيط</string>
+    <string name="icon_aperture">عدسة</string>
+    <string name="icon_stack">ألبوم</string>
+    <string name="icon_bloom">ألوان</string>
+    <string name="icon_minimal">بسيط</string>
 </resources>

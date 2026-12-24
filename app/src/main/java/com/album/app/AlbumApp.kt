@@ -19,6 +19,7 @@ class AlbumApp : Application(), ImageLoaderFactory {
         super.onCreate()
         com.album.app.util.PerfGate.init(this)
         com.album.app.data.Vault.init(this)
+        com.album.app.ui.Glass.init(this)
         ThumbnailPreloadWorker.schedule(this)
     }
 

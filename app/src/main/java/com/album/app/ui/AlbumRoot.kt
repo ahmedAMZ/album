@@ -165,7 +165,10 @@ fun AlbumRoot(vm: MainViewModel) {
 
     CompositionLocalProvider(LocalCellRegistry provides registry) {
         Box(Modifier.fillMaxSize()) {
-            MainScreen(vm, st) { open(it) }
+            val glass = rememberGlassSource()
+            CompositionLocalProvider(LocalGlassSource provides glass) {
+                MainScreen(vm, st) { open(it) }
+            }
 
             viewer?.let { req ->
                 if (heroOn) {
