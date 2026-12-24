@@ -17,6 +17,13 @@ import androidx.compose.ui.text.font.FontWeight
 private val Light = lightColorScheme(primary = Color(0xFFF57C00), secondaryContainer = Color(0xFFFFE0B2))
 private val Dark = darkColorScheme(primary = Color(0xFFFFB74D), secondaryContainer = Color(0xFF5D3A00))
 
+/** The dark colours used by the full-screen editors: still Material You (the wallpaper colours), just always dark. */
+@Composable
+fun albumDarkScheme(): ColorScheme {
+    val ctx = LocalContext.current
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) dynamicDarkColorScheme(ctx) else Dark
+}
+
 @Composable
 fun AlbumTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val ctx = LocalContext.current

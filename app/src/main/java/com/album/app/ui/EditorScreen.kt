@@ -1,5 +1,6 @@
 package com.album.app.ui
 
+import com.album.app.ui.theme.albumDarkScheme
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -121,8 +122,8 @@ private fun presetLabel(p: FilterPreset) = when (p) {
 /** Full-screen photo editor: filters, adjustments, drawing, text, crop/rotate/flip. Saves an edited COPY. */
 @Composable
 fun EditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
-    MaterialTheme(colorScheme = darkColorScheme(), typography = MaterialTheme.typography) {
-        Surface(Modifier.fillMaxSize(), color = Color(0xFF101010), contentColor = Color.White) {
+    MaterialTheme(colorScheme = albumDarkScheme(), typography = MaterialTheme.typography) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLowest, contentColor = MaterialTheme.colorScheme.onSurface) {
             EditorContent(media, onClose, onSaved)
         }
     }
@@ -409,7 +410,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
         }
 
         // ---- tool options + tool tabs ----
-        Column(Modifier.fillMaxWidth().background(Color(0xFF1C1C1E)).navigationBarsPadding()) {
+        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).navigationBarsPadding()) {
             Box(Modifier.fillMaxWidth().heightIn(min = 120.dp).padding(horizontal = 16.dp, vertical = 10.dp)) {
                 when (tool) {
                     EditTool.FILTER -> {
@@ -442,7 +443,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                                     Text(
                                         stringResource(presetLabel(p)), Modifier.padding(top = 4.dp),
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = if (sel) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.8f),
+                                        color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
                                     )
                                 }
                             }
@@ -466,7 +467,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                             if (eraserMode) {
                                 Text(
                                     stringResource(R.string.eraser_hint), style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.7f), modifier = Modifier.weight(1f),
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), modifier = Modifier.weight(1f),
                                 )
                             }
                         }
@@ -563,16 +564,16 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                         }.padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Icon(t.icon, null, tint = if (sel) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.75f))
+                        Icon(t.icon, null, tint = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f))
                         Text(
                             stringResource(t.label), style = MaterialTheme.typography.labelSmall,
-                            color = if (sel) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.75f),
+                            color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                         )
                     }
                 }
                 // Other photo-editing apps installed on the phone, right next to the built-in tools.
                 if (editors.isNotEmpty()) {
-                    Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(36.dp).background(Color.White.copy(alpha = 0.25f)))
+                    Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(36.dp).background(MaterialTheme.colorScheme.outlineVariant))
                     editors.forEach { e ->
                         Column(
                             Modifier.clickable {
@@ -587,7 +588,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                         ) {
                             if (e.icon != null) Image(e.icon, e.label, Modifier.size(28.dp))
                             else Icon(Icons.Outlined.Edit, null)
-                            Text(e.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, color = Color.White.copy(alpha = 0.75f))
+                            Text(e.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f))
                         }
                     }
                 }
@@ -650,7 +651,7 @@ private fun ColorRow(selected: Color, onPick: (Color) -> Unit) {
         palette.forEach { c ->
             Box(
                 Modifier.size(32.dp).background(c, CircleShape)
-                    .border(if (c == selected) 3.dp else 1.dp, if (c == selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.4f), CircleShape)
+                    .border(if (c == selected) 3.dp else 1.dp, if (c == selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
                     .clickable { onPick(c) },
             )
         }

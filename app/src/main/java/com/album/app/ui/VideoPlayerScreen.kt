@@ -505,7 +505,7 @@ private fun SpeedEffect(rate: Float, dir: Int) {
                 .background(
                     Brush.horizontalGradient(
                         if (up) listOf(Color.Transparent, Color.White.copy(alpha = 0.20f))
-                        else listOf(Color(0xFF8AB4F8).copy(alpha = 0.22f), Color.Transparent),
+                        else listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f), Color.Transparent),
                     ),
                 ),
         )

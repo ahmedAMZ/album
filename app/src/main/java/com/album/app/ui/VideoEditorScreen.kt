@@ -1,5 +1,6 @@
 package com.album.app.ui
 
+import com.album.app.ui.theme.albumDarkScheme
 import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadataRetriever
@@ -106,7 +107,6 @@ private fun queryVideoEditors(ctx: Context, m: Media): List<VideoEditorApp> {
 
 private enum class VTool { Crop, Adjust, Filters, Effects, Audio, Speed }
 
-private val PanelBg = Color(0xFF1C1C1E)
 
 /**
  * Video editor in the style of the Google Photos one: a trim strip with frames, a row of tools
@@ -116,8 +116,8 @@ private val PanelBg = Color(0xFF1C1C1E)
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
-    MaterialTheme(colorScheme = darkColorScheme(), typography = MaterialTheme.typography) {
-        Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
+    MaterialTheme(colorScheme = albumDarkScheme(), typography = MaterialTheme.typography) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLowest, contentColor = MaterialTheme.colorScheme.onSurface) {
             val ctx = LocalContext.current
             val scope = rememberCoroutineScope()
             val density = LocalDensity.current
@@ -261,13 +261,13 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                     Spacer(Modifier.weight(1f))
                     Box(
                         Modifier.clip(RoundedCornerShape(24.dp))
-                            .background(if (exportProgress == null && tool == null) Color(0xFF2B2D33) else PanelBg)
+                            .background(if (exportProgress == null && tool == null) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer)
                             .clickable(enabled = exportProgress == null && tool == null) { save() }
                             .padding(horizontal = 28.dp, vertical = 12.dp),
                     ) {
                         Text(
                             stringResource(R.string.save), style = MaterialTheme.typography.titleMedium,
-                            color = if (tool == null) Color.White else Color.White.copy(alpha = 0.4f),
+                            color = if (tool == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                         )
                     }
                 }
@@ -327,7 +327,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                         Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, null, Modifier.size(30.dp))
                     }
                     Spacer(Modifier.weight(1f))
-                    Box(Modifier.clip(RoundedCornerShape(24.dp)).background(PanelBg).padding(horizontal = 18.dp, vertical = 10.dp)) {
+                    Box(Modifier.clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 18.dp, vertical = 10.dp)) {
                         val rel = (pos.coerceIn(ed.startMs, ed.endMs) - ed.startMs)
                         Text(
                             formatDuration(rel) + " / " + formatDuration(ed.endMs - ed.startMs),
@@ -370,7 +370,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                     if (editors.isNotEmpty()) {
                         Text(
                             stringResource(R.string.ve_other_apps), Modifier.padding(start = 16.dp, top = 8.dp),
-                            style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                         )
                         Row(
                             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
@@ -390,7 +390,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     if (app.icon != null) Image(app.icon, app.label, Modifier.size(32.dp)) else Icon(Icons.Outlined.Edit, null)
-                                    Text(app.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, color = Color.White.copy(alpha = 0.75f))
+                                    Text(app.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f))
                                 }
                             }
                         }
@@ -450,7 +450,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
 private fun ToolTile(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
     Column(
         Modifier.width(88.dp).height(84.dp).clip(RoundedCornerShape(20.dp))
-            .background(if (active) Color(0xFF3A3560) else PanelBg)
+            .background(if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer)
             .clickable { onClick() }.padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
@@ -463,7 +463,7 @@ private fun ToolTile(icon: ImageVector, label: String, active: Boolean, onClick:
 @Composable
 private fun PillButton(icon: ImageVector, desc: String, onClick: () -> Unit) {
     Box(
-        Modifier.width(100.dp).height(54.dp).clip(RoundedCornerShape(27.dp)).background(PanelBg).clickable { onClick() },
+        Modifier.width(100.dp).height(54.dp).clip(RoundedCornerShape(27.dp)).background(MaterialTheme.colorScheme.surfaceContainer).clickable { onClick() },
         contentAlignment = Alignment.Center,
     ) { Icon(icon, desc) }
 }
@@ -513,11 +513,13 @@ private fun TrimBar(
     ) {
         Row(Modifier.fillMaxSize()) {
             frames.forEach { f ->
-                Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF2A2A2C))) {
+                Box(Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
                     if (f != null) Image(f, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 }
             }
         }
+        val handleColor = MaterialTheme.colorScheme.primary
+        val gripColor = MaterialTheme.colorScheme.onPrimary
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -526,11 +528,11 @@ private fun TrimBar(
             val dim = Color(0xAA000000)
             drawRect(dim, Offset(0f, 0f), Size(sx, h))
             drawRect(dim, Offset(ex, 0f), Size(w - ex, h))
-            drawRect(Color.White, Offset(sx, 0f), Size(ex - sx, h), style = Stroke(width = 3.dp.toPx()))
+            drawRect(handleColor, Offset(sx, 0f), Size(ex - sx, h), style = Stroke(width = 3.dp.toPx()))
             val hw = 12.dp.toPx()
-            drawRoundRect(Color.White, Offset(sx, 0f), Size(hw, h), CornerRadius(6.dp.toPx()))
-            drawRoundRect(Color.White, Offset(ex - hw, 0f), Size(hw, h), CornerRadius(6.dp.toPx()))
-            val grip = Color(0xFF303034)
+            drawRoundRect(handleColor, Offset(sx, 0f), Size(hw, h), CornerRadius(6.dp.toPx()))
+            drawRoundRect(handleColor, Offset(ex - hw, 0f), Size(hw, h), CornerRadius(6.dp.toPx()))
+            val grip = gripColor
             drawRoundRect(grip, Offset(sx + hw / 2 - 1.5.dp.toPx(), h * 0.3f), Size(3.dp.toPx(), h * 0.4f), CornerRadius(2.dp.toPx()))
             drawRoundRect(grip, Offset(ex - hw / 2 - 1.5.dp.toPx(), h * 0.3f), Size(3.dp.toPx(), h * 0.4f), CornerRadius(2.dp.toPx()))
             val px = (posMs.toFloat() / dur * w).coerceIn(sx, ex)
@@ -590,7 +592,7 @@ private fun AdjustPanel(ed: VideoEdits, onChange: (VideoEdits) -> Unit) {
             names.forEachIndexed { i, n ->
                 Column(
                     Modifier.width(92.dp).height(76.dp).clip(RoundedCornerShape(18.dp))
-                        .background(if (i == sel) Color(0xFF3A3560) else PanelBg)
+                        .background(if (i == sel) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer)
                         .clickable { sel = i }.padding(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
@@ -598,7 +600,7 @@ private fun AdjustPanel(ed: VideoEdits, onChange: (VideoEdits) -> Unit) {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "%+d".format((values[i] * 100f).roundToInt()), style = MaterialTheme.typography.titleMedium,
-                        color = if (values[i] != 0f) Color(0xFFD0BCFF) else Color.White.copy(alpha = 0.6f),
+                        color = if (values[i] != 0f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     )
                 }
             }
@@ -631,8 +633,8 @@ private fun FiltersPanel(ed: VideoEdits, thumb: ImageBitmap?, onChange: (VideoEd
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
-                        Modifier.size(78.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF2A2A2C))
-                            .then(if (selected) Modifier.border(3.dp, Color(0xFFD0BCFF), RoundedCornerShape(14.dp)) else Modifier),
+                        Modifier.size(78.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp)) else Modifier),
                     ) {
                         if (thumb != null) {
                             Image(
@@ -644,7 +646,7 @@ private fun FiltersPanel(ed: VideoEdits, thumb: ImageBitmap?, onChange: (VideoEd
                     Spacer(Modifier.height(4.dp))
                     Text(
                         stringResource(names[id]), style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) Color(0xFFD0BCFF) else Color.White.copy(alpha = 0.8f), maxLines = 1,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), maxLines = 1,
                     )
                 }
             }
@@ -675,7 +677,7 @@ private fun EffectsPanel(ed: VideoEdits, onChange: (VideoEdits) -> Unit) {
                 FilterChip(ed.fadeMs == ms, { onChange(ed.copy(fadeMs = ms)) }, { Text(label) })
             }
         }
-        Text(stringResource(R.string.ve_fade_hint), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.65f))
+        Text(stringResource(R.string.ve_fade_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
     }
 }
 
@@ -706,9 +708,9 @@ private fun AudioPanel(ed: VideoEdits, onChange: (VideoEdits) -> Unit) {
                     FilterChip(ed.denoise == lvl, { onChange(ed.copy(denoise = lvl)) }, { Text(stringResource(res)) })
                 }
             }
-            Text(stringResource(R.string.ve_denoise_hint), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.65f))
+            Text(stringResource(R.string.ve_denoise_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
             if (ed.volume > 1f || ed.denoise > 0) {
-                Text(stringResource(R.string.ve_preview_note), style = MaterialTheme.typography.bodySmall, color = Color(0xFFD0BCFF))
+                Text(stringResource(R.string.ve_preview_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
         }
     }

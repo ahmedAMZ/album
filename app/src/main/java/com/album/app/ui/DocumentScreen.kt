@@ -142,13 +142,13 @@ fun DocumentScreen(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Uni
             }
         }
 
-        Column(Modifier.fillMaxWidth().background(Color(0xFF1C1C1E)).navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (enhancing) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DocumentScan.Look.entries.forEach { l -> FilterChip(look == l, { look = l }, { Text(stringResource(lookLabel(l))) }) }
                 }
             } else {
-                Text(stringResource(R.string.doc_hint), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f))
+                Text(stringResource(R.string.doc_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({ detect() }, enabled = !busy) { Text(stringResource(R.string.doc_auto)) }
                     OutlinedButton({ corners = WholePicture }, enabled = !busy) { Text(stringResource(R.string.doc_full)) }

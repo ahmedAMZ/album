@@ -1,5 +1,6 @@
 package com.album.app.ui
 
+import com.album.app.ui.theme.albumDarkScheme
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -53,8 +54,8 @@ private data class ScanPage(val media: Media, val corners: List<Offset>? = null,
 /** Several photos of papers: each is cropped and cleaned, then all of them are saved as one PDF. */
 @Composable
 fun BatchScanScreen(items: List<Media>, onClose: () -> Unit, onExported: () -> Unit) {
-    MaterialTheme(colorScheme = darkColorScheme(), typography = MaterialTheme.typography) {
-        Surface(Modifier.fillMaxSize(), color = Color(0xFF101010), contentColor = Color.White) {
+    MaterialTheme(colorScheme = albumDarkScheme(), typography = MaterialTheme.typography) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLowest, contentColor = MaterialTheme.colorScheme.onSurface) {
             BatchContent(items, onClose, onExported)
         }
     }
@@ -148,14 +149,14 @@ private fun BatchContent(items: List<Media>, onClose: () -> Unit, onExported: ()
 
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             itemsIndexed(pages, key = { _, p -> p.media.id }) { i, p ->
-                Surface(color = Color(0xFF1C1C1E), shape = MaterialTheme.shapes.large) {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large) {
                     Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         PageThumb(p, look, Modifier.size(110.dp, 150.dp).clickable { editing = p.media.id })
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                             Text(stringResource(R.string.scan_page, i + 1), style = MaterialTheme.typography.titleSmall)
                             Text(p.media.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                             if (!p.found) {
-                                Text(stringResource(R.string.scan_not_found), style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFB74D))
+                                Text(stringResource(R.string.scan_not_found), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                             }
                             TextButton({ editing = p.media.id }, contentPadding = PaddingValues(0.dp)) {
                                 Text(stringResource(R.string.scan_adjust))
@@ -175,7 +176,7 @@ private fun BatchContent(items: List<Media>, onClose: () -> Unit, onExported: ()
 
         // the look applies to every page
         Row(
-            Modifier.fillMaxWidth().background(Color(0xFF1C1C1E)).navigationBarsPadding().horizontalScroll(rememberScrollState()).padding(16.dp, 8.dp),
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).navigationBarsPadding().horizontalScroll(rememberScrollState()).padding(16.dp, 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             DocumentScan.Look.entries.forEach { l -> FilterChip(look == l, { look = l }, { Text(stringResource(lookLabel(l))) }) }
