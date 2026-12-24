@@ -391,10 +391,16 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                         scaleX = sc
                         scaleY = sc
                         alpha = pullProgress
+                        // fade each drawing on its own instead of through an off-screen box (that box was what showed up
+                        // as a square behind the round indicator)
+                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                     },
                 shape = CircleShape,
                 color = if (armed || spinning) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                shadowElevation = 6.dp,
+                // no drop shadow: a clean round chip with a thin outline separates it from the photos
+                shadowElevation = 0.dp,
+                tonalElevation = 3.dp,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
             ) {
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                     if (spinning) {
