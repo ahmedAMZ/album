@@ -548,6 +548,17 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 42.dp) {
                     Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (selectingFolders) {
+                            val allPinned = PinnedFolders.ids.containsAll(selFolders)
+                            IconButton({
+                                PinnedFolders.toggle(ctx, selFolders)
+                                vm.clearFolders()
+                                scope.launch { st.folderList.scrollToItem(0) }
+                            }) {
+                                Icon(
+                                    if (allPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                    stringResource(if (allPinned) R.string.folder_unpin else R.string.folder_pin),
+                                )
+                            }
                             IconButton({ startTransfer(false, folders = true) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_to)) }
                             IconButton({ startTransfer(true, folders = true) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
                             IconButton({ renamingFolder = true }, enabled = selFolders.size == 1) { Icon(Icons.Outlined.DriveFileRenameOutline, stringResource(R.string.rename)) }

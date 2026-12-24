@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import com.album.app.data.StartPage
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -96,8 +97,9 @@ val LocalCellRegistry = staticCompositionLocalOf<CellRegistry?> { null }
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AlbumRoot(vm: MainViewModel) {
+    val startPage = LocalContext.current.let { c -> remember { StartPage.get(c) } }
     val st = MainState(
-        pager = rememberPagerState { 4 },
+        pager = rememberPagerState(initialPage = startPage) { 4 },
         allGrid = rememberLazyGridState(),
         videoGrid = rememberLazyGridState(),
         favGrid = rememberLazyGridState(),

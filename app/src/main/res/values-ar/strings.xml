@@ -498,4 +498,10 @@
     <string name="adj_fade">بهتان</string>
     <string name="adj_auto">تلقائي</string>
     <string name="scan_drag">اسحب لإعادة الترتيب</string>
+    <string name="start_page">الشاشة الرئيسية عند فتح التطبيق</string>
+    <string name="start_media">الصور والفيديوهات</string>
+    <string name="start_folders">المجلدات</string>
+    <string name="folder_pin">تثبيت في الأعلى</string>
+    <string name="folder_unpin">إلغاء التثبيت</string>
+    <string name="folder_pinned">مثبت</string>
 </resources>

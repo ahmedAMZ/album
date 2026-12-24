@@ -1,5 +1,7 @@
 package com.album.app.ui
 
+import androidx.compose.material.icons.outlined.Home
+import com.album.app.data.StartPage
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -118,6 +120,7 @@ fun SettingsScreen(vm: MainViewModel, onOpenVault: () -> Unit, onClose: () -> Un
                         )
                     }
                     SettingsSection(R.string.section_general) {
+                        StartPageItem()
                         // Make Album the default viewer
                         DefaultAppItem(vm)
                     }
@@ -264,6 +267,25 @@ fun SettingsScreen(vm: MainViewModel, onOpenVault: () -> Unit, onClose: () -> Un
     }
 
     found?.let { info -> UpdateDialog(info) { found = null; status = UpdateStatus.IDLE } }
+}
+
+/** Chooses the tab that opens with the app. */
+@Composable
+private fun StartPageItem() {
+    val ctx = LocalContext.current
+    var page by remember { mutableIntStateOf(StartPage.get(ctx)) }
+    ListItem(
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        leadingContent = { Icon(Icons.Outlined.Home, null, tint = MaterialTheme.colorScheme.primary) },
+        headlineContent = { Text(stringResource(R.string.start_page)) },
+        supportingContent = {
+            Column {
+                listOf(StartPage.MEDIA to R.string.start_media, StartPage.FOLDERS to R.string.start_folders).forEach { (value, label) ->
+                    FilterChip(page == value, { page = value; StartPage.set(ctx, value) }, { Text(stringResource(label)) })
+                }
+            }
+        },
+    )
 }
 
 /** A titled card that groups related settings. The rows are see-through so the card colour shows. */

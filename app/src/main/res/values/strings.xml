@@ -498,4 +498,10 @@
     <string name="adj_fade">Fade</string>
     <string name="adj_auto">Auto</string>
     <string name="scan_drag">Drag to reorder</string>
+    <string name="start_page">Home screen on launch</string>
+    <string name="start_media">Photos and videos</string>
+    <string name="start_folders">Folders</string>
+    <string name="folder_pin">Pin to top</string>
+    <string name="folder_unpin">Unpin</string>
+    <string name="folder_pinned">Pinned</string>
 </resources>

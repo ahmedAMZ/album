@@ -26,3 +26,16 @@ class SettingsStore(private val ctx: Context) {
     suspend fun setGroup(g: GroupBy) { ctx.dataStore.edit { it[group] = g.name } }
     suspend fun setSort(s: SortBy) { ctx.dataStore.edit { it[sort] = s.name } }
 }
+
+/**
+ * Which tab the app opens on. Kept in SharedPreferences because it is needed at the very first frame,
+ * before DataStore has read anything.
+ */
+object StartPage {
+    const val MEDIA = 0
+    const val FOLDERS = 2
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("start_page", Context.MODE_PRIVATE)
+    fun get(ctx: Context): Int = prefs(ctx).getInt("page", MEDIA)
+    fun set(ctx: Context, page: Int) { prefs(ctx).edit().putInt("page", page).apply() }
+}

@@ -1,5 +1,7 @@
 package com.album.app.ui
 
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.foundation.background
 import android.content.Context
 import androidx.compose.animation.core.LinearEasing
@@ -84,7 +86,13 @@ fun FolderList(
 ) {
     val selecting = selectedFolders.isNotEmpty()
     // Camera first, then the rest alphabetically (the list is already sorted by name).
-    val sorted = remember(folders) { folders.sortedBy { if (it.name.equals("Camera", ignoreCase = true)) 0 else 1 } }
+    // pinned folders go before all the others
+    val pinContext = LocalContext.current
+    remember { PinnedFolders.load(pinContext) }
+    val pinned = PinnedFolders.ids
+    val sorted = remember(folders, pinned) {
+        folders.sortedBy { if (it.name.equals("Camera", ignoreCase = true)) 0 else 1 }.sortedByDescending { it.id in pinned }
+    }
 
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -220,14 +228,14 @@ fun FolderList(
             val removable = FileOps.isRemovablePath(f.cover.path)
             val open = { if (selecting) onToggle(f.id) else onOpen(FolderKey(f.id, f.name, false)) }
             if (listMode) {
-                FolderRow(f.cover, f.name, f.count, removable, f.id in selectedFolders, { onToggle(f.id) }, open)
+                FolderRow(f.cover, f.name, f.count, removable, f.id in selectedFolders, { onToggle(f.id) }, open, f.id in pinned)
             } else {
                 val cellFx = remember(fx, state, f.id) { { gl: GraphicsLayerScope -> fx.applyTo(gl, state, f.id) } }
                 FolderTile(
                     f.cover, f.name, f.count, null, removable,
                     selected = f.id in selectedFolders,
                     onLongClick = { onToggle(f.id) },
-                    cols = localCols, fx = cellFx,
+                    cols = localCols, fx = cellFx, pinned = f.id in pinned,
                 ) { open() }
             }
         }
@@ -239,7 +247,7 @@ fun FolderList(
 @OptIn(ExperimentalFoundationApi::class)
 private fun FolderRow(
     cover: Media, name: String, count: Int, removable: Boolean, selected: Boolean,
-    onLongClick: () -> Unit, onClick: () -> Unit,
+    onLongClick: () -> Unit, onClick: () -> Unit, pinned: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
     val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
@@ -260,6 +268,7 @@ private fun FolderRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (pinned) Icon(Icons.Filled.PushPin, stringResource(R.string.folder_pinned), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
         Icon(
             if (removable) Icons.Outlined.SdCard else Icons.Outlined.PhoneAndroid,
             stringResource(if (removable) R.string.storage_sd else R.string.storage_phone),
@@ -274,7 +283,7 @@ private fun FolderRow(
 @OptIn(ExperimentalFoundationApi::class)
 private fun FolderTile(
     cover: Media?, name: String, count: Int, icon: ImageVector?, removable: Boolean?,
-    selected: Boolean, onLongClick: (() -> Unit)?, cols: Int = 2, fx: ((GraphicsLayerScope) -> Unit)? = null,
+    selected: Boolean, onLongClick: (() -> Unit)?, cols: Int = 2, fx: ((GraphicsLayerScope) -> Unit)? = null, pinned: Boolean = false,
     onClick: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -303,6 +312,12 @@ private fun FolderTile(
                     Modifier.size(15.dp), tint = Color.White,
                 )
             }
+        }
+        if (pinned) {
+            Icon(
+                Icons.Filled.PushPin, stringResource(R.string.folder_pinned),
+                Modifier.align(Alignment.BottomStart).padding(8.dp).size(18.dp), tint = Color.White,
+            )
         }
         if (selected) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)))
