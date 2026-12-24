@@ -435,4 +435,7 @@
     <string name="icon_bloom">Bloom</string>
     <string name="icon_minimal">Minimal</string>
     <string name="replay_video">Play again</string>
+    <string name="tool_eraser">Eraser</string>
+    <string name="eraser_hint">Drag over a drawing or a text to erase it. Undo brings it back.</string>
+    <string name="eraser_size">Eraser size</string>
 </resources>

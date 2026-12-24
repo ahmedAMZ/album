@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -60,7 +61,23 @@ private enum class EditTool(val label: Int, val icon: ImageVector) {
     ADJUST(R.string.tool_adjust, Icons.Outlined.Tune),
     DRAW(R.string.tool_draw, Icons.Outlined.Brush),
     TEXT(R.string.tool_text, Icons.Outlined.TextFields),
+    ERASER(R.string.tool_eraser, EraserIcon),
     CROP(R.string.tool_crop, Icons.Outlined.Crop),
+}
+
+/** A simple eraser icon (a slanted block on a line). */
+private val EraserIcon: ImageVector by lazy {
+    ImageVector.Builder("eraser", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = androidx.compose.ui.graphics.SolidColor(Color.Black)) {
+            moveTo(15.2f, 3.3f); lineTo(20.7f, 8.8f); lineTo(11.6f, 17.9f); lineTo(6.1f, 12.4f); close()
+        }
+        path(fill = androidx.compose.ui.graphics.SolidColor(Color.Black)) {
+            moveTo(4.5f, 14.0f); lineTo(10.0f, 19.5f); lineTo(9.0f, 20.5f); lineTo(3.0f, 20.5f); lineTo(3.0f, 15.5f); close()
+        }
+        path(fill = androidx.compose.ui.graphics.SolidColor(Color.Black)) {
+            moveTo(12.0f, 20.0f); lineTo(21.0f, 20.0f); lineTo(21.0f, 21.5f); lineTo(12.0f, 21.5f); close()
+        }
+    }.build()
 }
 
 private class Snapshot(val base: Bitmap, val strokes: List<EditStroke>, val texts: List<EditText>)
@@ -122,6 +139,8 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
     var preset by remember { mutableStateOf(FilterPreset.NONE) }
     var adjust by remember { mutableStateOf(Adjustments()) }
     var tool by remember { mutableStateOf(EditTool.FILTER) }
+    var eraserMode by remember { mutableStateOf(false) }          // inside the Draw tool: pen or eraser
+    val activeTool = if (tool == EditTool.DRAW && eraserMode) EditTool.ERASER else tool
 
     var penColor by remember { mutableStateOf(Color(0xFFF44336)) }
     var penSize by remember { mutableFloatStateOf(0.012f) }
@@ -130,6 +149,9 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
     var textColor by remember { mutableStateOf(Color.White) }
     var textSize by remember { mutableFloatStateOf(0.07f) }
     var selectedId by remember { mutableStateOf<Long?>(null) }
+
+    var eraserSize by remember { mutableFloatStateOf(0.04f) }       // radius as a fraction of the picture width
+    var eraserPos by remember { mutableStateOf<Offset?>(null) }     // where the eraser circle is drawn (canvas pixels)
     var dialogFor by remember { mutableStateOf<Long?>(null) }   // -1 = new text, otherwise id being edited
     var dialogText by remember { mutableStateOf("") }
 
@@ -163,6 +185,17 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
         selectedId = null; cropRatio = null
     }
     fun applyAnnotated(a: Annotated) { strokes = a.strokes; texts = a.texts }
+
+    /** Erases at a point of the picture ([px],[py] in pixels of the fitted picture, [fw] x [fh]). One undo step per gesture. */
+    fun eraseAtPx(px: Float, py: Float, fw: Float, fh: Float, pushedOnce: BooleanArray) {
+        val (s2, t2) = eraseAt(strokes, texts, px, py, eraserSize * fw, fw, fh)
+        if (s2 !== strokes || t2 !== texts) {
+            if (!pushedOnce[0]) { push(); pushedOnce[0] = true }
+            strokes = s2
+            texts = t2
+            if (selectedId != null && texts.none { it.id == selectedId }) selectedId = null
+        }
+    }
 
     fun save() {
         val b = base ?: return
@@ -212,7 +245,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
 
                 Canvas(
                     Modifier.fillMaxSize()
-                        .pointerInput(tool, bmp) {
+                        .pointerInput(activeTool, bmp) {
                             fun norm(o: Offset): Offset {
                                 val f = fitRect(size.width.toFloat(), size.height.toFloat(), bmp.width, bmp.height)
                                 return Offset(((o.x - f.left) / f.width).coerceIn(0f, 1f), ((o.y - f.top) / f.height).coerceIn(0f, 1f))
@@ -225,10 +258,14 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                                     textRect(t, f.width, f.height).hits(px, py, 28f)
                                 }?.id
                             }
-                            when (tool) {
+                            when (activeTool) {
                                 EditTool.DRAW -> detectTapGestures(onTap = { o ->
                                     push()
                                     strokes = strokes + EditStroke(penColor.toArgb(), penSize, listOf(norm(o)))
+                                })
+                                EditTool.ERASER -> detectTapGestures(onTap = { o ->
+                                    val f = fitRect(size.width.toFloat(), size.height.toFloat(), bmp.width, bmp.height)
+                                    eraseAtPx(o.x - f.left, o.y - f.top, f.width, f.height, BooleanArray(1))
                                 })
                                 EditTool.TEXT -> detectTapGestures(onTap = { o ->
                                     selectedId = hitText(o)
@@ -237,7 +274,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                                 else -> {}
                             }
                         }
-                        .pointerInput(tool, bmp) {
+                        .pointerInput(activeTool, bmp) {
                             val f0 = { fitRect(size.width.toFloat(), size.height.toFloat(), bmp.width, bmp.height) }
                             fun norm(o: Offset): Offset {
                                 val f = f0()
@@ -250,13 +287,44 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                                 }
                                 live = emptyList()
                             }
-                            when (tool) {
+                            when (activeTool) {
                                 EditTool.DRAW -> detectDragGestures(
                                     onDragStart = { live = listOf(norm(it)) },
                                     onDrag = { ch, _ -> ch.consume(); live = live + norm(ch.position) },
                                     onDragEnd = { commit() },
                                     onDragCancel = { commit() },
                                 )
+                                EditTool.ERASER -> {
+                                    var prev = Offset.Zero
+                                    var pushed = BooleanArray(1)
+                                    detectDragGestures(
+                                        onDragStart = { o ->
+                                            val f = f0()
+                                            pushed = BooleanArray(1)
+                                            prev = o
+                                            eraserPos = o
+                                            eraseAtPx(o.x - f.left, o.y - f.top, f.width, f.height, pushed)
+                                        },
+                                        onDrag = { ch, _ ->
+                                            ch.consume()
+                                            val f = f0()
+                                            val cur = ch.position
+                                            // walk from the last position to this one so a fast swipe leaves no gaps
+                                            val r = eraserSize * f.width
+                                            val dist = (cur - prev).getDistance()
+                                            val steps = kotlin.math.ceil(dist / (r * 0.5f).coerceAtLeast(1f)).toInt().coerceAtLeast(1)
+                                            for (i in 1..steps) {
+                                                val t = i / steps.toFloat()
+                                                val q = Offset(prev.x + (cur.x - prev.x) * t, prev.y + (cur.y - prev.y) * t)
+                                                eraseAtPx(q.x - f.left, q.y - f.top, f.width, f.height, pushed)
+                                            }
+                                            prev = cur
+                                            eraserPos = cur
+                                        },
+                                        onDragEnd = { eraserPos = null },
+                                        onDragCancel = { eraserPos = null },
+                                    )
+                                }
                                 EditTool.TEXT -> detectDragGestures(
                                     onDragStart = { o ->
                                         val f = f0()
@@ -295,6 +363,13 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                         val all = if (live.isEmpty()) strokes else strokes + EditStroke(penColor.toArgb(), penSize, live)
                         drawAnnotations(nc, fit.width, fit.height, all, texts, if (tool == EditTool.TEXT) selectedId else null)
                         nc.restore()
+                    }
+                    if (activeTool == EditTool.ERASER) {
+                        eraserPos?.let { c ->
+                            val r = eraserSize * fit.width
+                            drawCircle(Color.Black.copy(alpha = 0.3f), r, c)
+                            drawCircle(Color.White, r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                        }
                     }
                     if (tool == EditTool.CROP && crop != null) {
                         val l = fit.left + crop[0] * fit.width
@@ -359,8 +434,27 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                         TextButton({ adjust = Adjustments() }, enabled = !adjust.isDefault) { Text(stringResource(R.string.reset)) }
                     }
                     EditTool.DRAW -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ColorRow(penColor) { penColor = it }
-                        LabeledSlider(R.string.brush_size, penSize, 0.004f..0.04f) { penSize = it }
+                        // pen and eraser side by side: tap the eraser to rub out drawings and texts, the pen to draw again
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FilledIconToggleButton(checked = !eraserMode, onCheckedChange = { eraserMode = false }) {
+                                Icon(EditTool.DRAW.icon, stringResource(R.string.tool_draw))
+                            }
+                            FilledIconToggleButton(checked = eraserMode, onCheckedChange = { eraserMode = true }) {
+                                Icon(EraserIcon, stringResource(R.string.tool_eraser))
+                            }
+                            if (eraserMode) {
+                                Text(
+                                    stringResource(R.string.eraser_hint), style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.7f), modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        if (eraserMode) {
+                            LabeledSlider(R.string.eraser_size, eraserSize, 0.015f..0.12f) { eraserSize = it }
+                        } else {
+                            ColorRow(penColor) { penColor = it }
+                            LabeledSlider(R.string.brush_size, penSize, 0.004f..0.04f) { penSize = it }
+                        }
                     }
                     EditTool.TEXT -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -386,6 +480,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                             selectedId?.let { id -> texts = texts.map { if (it.id == id) it.copy(size = v) else it } }
                         }
                     }
+                    EditTool.ERASER -> {}     // lives inside the Draw tool
                     EditTool.CROP -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val bmp = base
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -437,7 +532,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 6.dp, start = 6.dp, end = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
-                EditTool.entries.forEach { t ->
+                EditTool.entries.filter { it != EditTool.ERASER }.forEach { t ->
                     val sel = t == tool
                     Column(
                         Modifier.clickable { tool = t; if (t != EditTool.CROP) cropRatio = null }.padding(horizontal = 10.dp, vertical = 6.dp),

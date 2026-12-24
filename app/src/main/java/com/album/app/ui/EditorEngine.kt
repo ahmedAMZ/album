@@ -98,6 +98,67 @@ fun textRect(t: EditText, w: Float, h: Float): RectF {
     return RectF(t.x * w - maxW / 2, top, t.x * w + maxW / 2, top + total)
 }
 
+/**
+ * Rubs out around ([cx], [cy]) (pixels of a w x h surface) with a round eraser of [radius] pixels:
+ * strokes are cut where the eraser passes (the rest of the stroke stays), text labels the eraser touches are removed.
+ * Returns the very same lists when nothing was touched.
+ */
+fun eraseAt(
+    strokes: List<EditStroke>, texts: List<EditText>, cx: Float, cy: Float, radius: Float, w: Float, h: Float,
+): Pair<List<EditStroke>, List<EditText>> {
+    var changed = false
+    val outS = ArrayList<EditStroke>(strokes.size + 2)
+    for (s in strokes) {
+        val reach = radius + s.width * w / 2f
+        var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+        for (p in s.pts) {
+            if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x
+            if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y
+        }
+        if (s.pts.isEmpty() || cx < minX * w - reach || cx > maxX * w + reach || cy < minY * h - reach || cy > maxY * h + reach) {
+            outS += s; continue
+        }
+        // a quickly drawn stroke has far apart points: add points in between so it can be cut exactly where the eraser is
+        val step = (radius * 0.5f).coerceAtLeast(1f)
+        val dense = ArrayList<Offset>(s.pts.size * 2)
+        for (i in s.pts.indices) {
+            val p = s.pts[i]
+            if (i > 0) {
+                val q = s.pts[i - 1]
+                val n = (kotlin.math.hypot((p.x - q.x) * w, (p.y - q.y) * h) / step).toInt()
+                for (k in 1..n) {
+                    val t = k / (n + 1f)
+                    dense += Offset(q.x + (p.x - q.x) * t, q.y + (p.y - q.y) * t)
+                }
+            }
+            dense += p
+        }
+        val runs = ArrayList<List<Offset>>()
+        var cur = ArrayList<Offset>()
+        var hit = false
+        for (p in dense) {
+            val dx = p.x * w - cx
+            val dy = p.y * h - cy
+            if (dx * dx + dy * dy <= reach * reach) {
+                hit = true
+                if (cur.isNotEmpty()) { runs += cur; cur = ArrayList() }
+            } else cur += p
+        }
+        if (cur.isNotEmpty()) runs += cur
+        if (!hit) { outS += s; continue }
+        changed = true
+        for (r in runs) if (r.size >= 2) outS += s.copy(pts = r)       // single leftover points would only be specks
+    }
+    val outT = texts.filterNot { t ->
+        val r = textRect(t, w, h)
+        val nx = cx.coerceIn(r.left, r.right)
+        val ny = cy.coerceIn(r.top, r.bottom)
+        kotlin.math.hypot(cx - nx, cy - ny) <= radius
+    }
+    if (outT.size != texts.size) changed = true
+    return if (changed) outS to outT else strokes to texts
+}
+
 /** Draws strokes and texts onto [c], scaled to a w x h surface. Used for both the live preview and the export. */
 fun drawAnnotations(
     c: AndroidCanvas, w: Float, h: Float, strokes: List<EditStroke>, texts: List<EditText>, selectedId: Long? = null,

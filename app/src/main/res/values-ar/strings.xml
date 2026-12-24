@@ -435,4 +435,7 @@
     <string name="icon_bloom">ألوان</string>
     <string name="icon_minimal">بسيط</string>
     <string name="replay_video">إعادة تشغيل الفيديو</string>
+    <string name="tool_eraser">ممحاة</string>
+    <string name="eraser_hint">اسحب فوق أي رسم أو كتابة لمحوها. التراجع يرجعها.</string>
+    <string name="eraser_size">حجم الممحاة</string>
 </resources>
