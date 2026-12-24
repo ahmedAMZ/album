@@ -705,15 +705,6 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
         )
     }
 
-    if (rotating) {
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text(stringResource(R.string.rotate_right)) },
-            text = { LinearProgressIndicator(Modifier.fillMaxWidth()) },
-            confirmButton = {},
-        )
-    }
-
     if (emptyDialog) {
         AlertDialog(
             onDismissRequest = { emptyDialog = false },
