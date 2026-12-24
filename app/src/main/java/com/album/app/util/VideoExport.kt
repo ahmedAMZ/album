@@ -1,6 +1,19 @@
 package com.album.app.util
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.TextureOverlay
+import com.google.common.collect.ImmutableList
+import com.album.app.ui.Adjustments
+import com.album.app.ui.EditStroke
+import com.album.app.ui.EditText
+import com.album.app.ui.FilterPreset
+import com.album.app.ui.colorMatrixFor
+import com.album.app.ui.drawAnnotations
+import com.album.app.ui.needsPixels
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.media3.common.C
@@ -44,11 +57,11 @@ data class VideoEdits(
     val ratio: Float? = null,
     /** Free crop: left, top, right, bottom (0..1) of the picture as the user sees it, turned and mirrored. */
     val box: List<Float>? = null,
-    val brightness: Float = 0f,
-    val contrast: Float = 0f,
-    val saturation: Float = 0f,
-    val warmth: Float = 0f,
-    val tint: Float = 0f,
+    /** The photo editor's adjustments. */
+    val adjust: Adjustments = Adjustments(),
+    /** Texts and drawings on the finished picture, shown for the whole video. */
+    val texts: List<EditText> = emptyList(),
+    val strokes: List<EditStroke> = emptyList(),
     val filter: Int = 0,
     val filterStrength: Float = 1f,
     val speed: Float = 1f,
@@ -69,7 +82,17 @@ data class VideoEdits(
     val flipX get() = if (mirror && !oddTurn) -1f else 1f
     val flipY get() = if (mirror && oddTurn) -1f else 1f
 
-    val hasAdjust get() = brightness != 0f || contrast != 0f || saturation != 0f || warmth != 0f || tint != 0f
+    val hasAdjust get() = !adjust.isDefault
+
+    /** Size of the finished picture: after turning and cropping. */
+    fun outputSize(): Pair<Int, Int> {
+        var w = rotatedW.toFloat()
+        var h = rotatedH.toFloat()
+        val r = ratio
+        if (r != null && w > 0 && h > 0) { if (w / h > r) w = h * r else h = w / r }
+        box?.let { (l, t, right, b) -> w *= right - l; h *= b - t }
+        return w.roundToInt() to h.roundToInt()
+    }
 }
 
 /** Colour maths for adjustments and filters. Matrices are 4x4, row-major, acting on (r, g, b, 1). */
@@ -170,11 +193,15 @@ object VideoColor {
     fun glMatrix(e: VideoEdits): FloatArray? {
         if (!e.hasAdjust && e.filter == 0) return null
         var m = identity()
-        if (e.brightness != 0f) m = mul(offset(e.brightness * 0.3f), m)
-        if (e.contrast != 0f) m = mul(contrastM(1f + e.contrast * 0.7f), m)
-        if (e.saturation != 0f) m = mul(satM(1f + e.saturation), m)
-        if (e.warmth != 0f) m = mul(scaleRgb(1f + 0.18f * e.warmth, 1f, 1f - 0.18f * e.warmth), m)
-        if (e.tint != 0f) m = mul(scaleRgb(1f, 1f - 0.18f * e.tint, 1f), m)
+        if (e.hasAdjust) {
+            // exactly the photo editor's colour maths: 4x5 with offsets in 0..255 -> 4x4 with offsets in 0..1
+            val c = colorMatrixFor(FilterPreset.NONE, e.adjust)
+            m = identity()
+            for (row in 0 until 3) {
+                for (col in 0 until 3) m[row * 4 + col] = c[row * 5 + col]
+                m[row * 4 + 3] = c[row * 5 + 4] / 255f
+            }
+        }
         if (e.filter != 0) m = mul(blend(filterMatrix(e.filter), e.filterStrength.coerceIn(0f, 1f)), m)
         return toGl(m)
     }
@@ -427,11 +454,23 @@ object VideoExport {
         }
         // free crop, in the -1..1 coordinates of the effect (y points up)
         e.box?.let { (l, t, r, b) -> video.add(Crop(2 * l - 1, 2 * r - 1, 1 - 2 * b, 1 - 2 * t)) }
-        // 3) colours, filter and fades in one pass
+        // 3) colours and filter, then the adjustments that work pixel by pixel
         val colour = VideoColor.glMatrix(e)
+        if (colour != null) video.add(FadingRgbMatrix(colour, 0L, 0L, outUs))
+        if (e.adjust.needsPixels) video.add(AdjustEffect(e.adjust))
+        // 4) texts and drawings, on top of the colours
+        if (e.texts.isNotEmpty() || e.strokes.isNotEmpty()) {
+            val (w, h) = e.outputSize()
+            if (w > 0 && h > 0) {
+                val layer = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                drawAnnotations(Canvas(layer), w.toFloat(), h.toFloat(), e.strokes, e.texts)
+                video.add(OverlayEffect(ImmutableList.of<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(layer))))
+            }
+        }
+        // 5) fades last, so that the texts fade with the picture
         val fadeIn = if (e.fadeIn) fadeUs else 0L
         val fadeOut = if (e.fadeOut) fadeUs else 0L
-        if (colour != null || fadeIn > 0 || fadeOut > 0) video.add(FadingRgbMatrix(colour, fadeIn, fadeOut, outUs))
+        if (fadeIn > 0 || fadeOut > 0) video.add(FadingRgbMatrix(null, fadeIn, fadeOut, outUs))
 
         val audio = ArrayList<AudioProcessor>()
         val needAudio = e.volume != 1f || e.denoise > 0 || fadeIn > 0 || fadeOut > 0

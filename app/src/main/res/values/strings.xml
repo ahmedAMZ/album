@@ -463,6 +463,7 @@
         <item>Photo editor: hold the picture in Filters or Adjust to see the original.</item>
         <item>Video editor: a free crop box with any size you choose.</item>
         <item>Photo editor: a magic eraser to remove unwanted things.</item>
+        <item>Video editor: all the photo adjustments, plus text and drawing on the video.</item>
     </string-array>
     <string-array name="changes_1_8">
         <item>Documents and personalisation</item>
@@ -537,4 +538,6 @@
     <string name="magic_failed">Could not remove it, try a smaller area</string>
     <string name="collage_gap">Spacing</string>
     <string name="collage_border">Border</string>
+    <string name="ve_clear_drawing">Clear drawing</string>
+    <string name="ve_adjust_note">Shadows, highlights, HDR, sharpness, skin tone and vignette show after saving on this phone.</string>
 </resources>

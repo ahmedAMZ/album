@@ -32,6 +32,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -45,6 +46,15 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
@@ -158,6 +168,9 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
     var textSize by remember { mutableFloatStateOf(0.07f) }
     var selectedId by remember { mutableStateOf<Long?>(null) }
 
+    // two-finger zoom of the preview (the pen, eraser, text and crop keep working with one finger on the zoomed picture)
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
     var eraserSize by remember { mutableFloatStateOf(0.04f) }       // radius as a fraction of the picture width
     var eraserPos by remember { mutableStateOf<Offset?>(null) }     // where the eraser circle is drawn (canvas pixels)
     var dialogFor by remember { mutableStateOf<Long?>(null) }   // -1 = new text, otherwise id being edited
@@ -294,18 +307,59 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
         }
 
         // ---- canvas ----
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.weight(1f).fillMaxWidth().clipToBounds()
+                // Pinch with two fingers to zoom, drag with two fingers to move around. This looks at the touches BEFORE the
+                // tools do: while two fingers are down they are used here (and hidden from the tools), one finger still edits.
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        do {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            if (ev.changes.count { it.pressed } >= 2) {
+                                val z = ev.calculateZoom()
+                                val d = ev.calculatePan()
+                                val c = ev.calculateCentroid()
+                                if (z != 1f || d != Offset.Zero) {
+                                    val newZoom = (zoom * z).coerceIn(1f, 8f)
+                                    val ratio = newZoom / zoom
+                                    val cc = if (c.isSpecified) c - Offset(size.width / 2f, size.height / 2f) else Offset.Zero
+                                    val maxX = (newZoom - 1f) * size.width / 2f
+                                    val maxY = (newZoom - 1f) * size.height / 2f
+                                    val next = cc + (pan - cc) * ratio + d          // the point between the fingers stays put
+                                    pan = Offset(next.x.coerceIn(-maxX, maxX), next.y.coerceIn(-maxY, maxY))
+                                    zoom = newZoom
+                                }
+                                ev.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        } while (ev.changes.any { it.pressed })
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
             val bmp = base
             if (bmp == null) {
                 CircularProgressIndicator()
             } else {
                 // the pixel effects are previewed on a smaller copy, worked out off the main thread
+                // Brightness, contrast, colours, warmth... are drawn through a colour filter and follow the slider instantly.
+                // The pixel effects (skin, HDR, shadows, highlights, sharpness, vignette) have to be calculated; that used to
+                // restart on every slider step and never finished until the finger was lifted. Now a small copy is done at
+                // once (so the picture follows the slider live) and the sharper preview replaces it when the slider rests.
+                fun scaledTo(side: Int): Bitmap {
+                    val k = minOf(1f, side.toFloat() / maxOf(bmp.width, bmp.height))
+                    return if (k >= 1f) bmp else Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt().coerceAtLeast(1), (bmp.height * k).toInt().coerceAtLeast(1), true)
+                }
+                val lowSrc = remember(bmp) { lazy { scaledTo(360) } }
+                val highSrc = remember(bmp) { lazy { scaledTo(1280) } }
                 val shown by produceState(bmp, bmp, adjust.skin, adjust.hdr, adjust.shadows, adjust.highlights, adjust.sharpness, adjust.vignette) {
                     val wanted = adjust
-                    value = if (!wanted.needsPixels) bmp else withContext(Dispatchers.Default) {
-                        val k = minOf(1f, 1280f / maxOf(bmp.width, bmp.height))
-                        val small = Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt(), (bmp.height * k).toInt(), true)
-                        enhance(small, wanted) { ensureActive() }
+                    if (!wanted.needsPixels) {
+                        value = bmp
+                    } else {
+                        value = withContext(Dispatchers.Default) { enhance(lowSrc.value, wanted) { ensureActive() } }
+                        kotlinx.coroutines.delay(160)          // cancelled (and restarted) while the slider keeps moving
+                        value = withContext(Dispatchers.Default) { enhance(highSrc.value, wanted) { ensureActive() } }
                     }
                 }
                 val image = remember(shown) { shown.asImageBitmap() }
@@ -318,6 +372,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
 
                 Canvas(
                     Modifier.fillMaxSize()
+                        .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y }
                         // room for the crop handles, away from the system back gesture at the screen edges
                         .padding(if (tool == EditTool.CROP) 20.dp else 0.dp)
                         .pointerInput(activeTool, bmp) {
@@ -504,6 +559,20 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                             for (x in listOf(l, r)) drawLine(Color.White, Offset(x, cy - len / 2), Offset(x, cy + len / 2), thick, StrokeCap.Round)
                         }
                     }
+                }
+            }
+            // while zoomed: the zoom level, tap to go back to the whole picture
+            if (zoom > 1.02f) {
+                Surface(
+                    onClick = { zoom = 1f; pan = Offset.Zero },
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    color = Color.Black.copy(alpha = 0.55f),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+                ) {
+                    Text(
+                        "%.1f×".format(zoom), Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelLarge, color = Color.White,
+                    )
                 }
             }
         }
@@ -745,7 +814,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
 }
 
 @Composable
-private fun LabeledSlider(label: Int, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+internal fun LabeledSlider(label: Int, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(label), Modifier.width(92.dp), style = MaterialTheme.typography.labelLarge)
         Slider(value = value, onValueChange = onChange, valueRange = range, modifier = Modifier.weight(1f))
@@ -753,7 +822,7 @@ private fun LabeledSlider(label: Int, value: Float, range: ClosedFloatingPointRa
 }
 
 @Composable
-private fun ColorRow(selected: Color, onPick: (Color) -> Unit) {
+internal fun ColorRow(selected: Color, onPick: (Color) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         palette.forEach { c ->
             Box(

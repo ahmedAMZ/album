@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CropRotate
@@ -72,6 +74,7 @@ import com.album.app.R
 import com.album.app.data.Media
 import com.album.app.util.MutableRgbMatrix
 import com.album.app.util.VideoColor
+import com.album.app.util.previewAdjustEffect
 import com.album.app.util.VideoEdits
 import com.album.app.util.VideoExport
 import com.album.app.util.formatDuration
@@ -106,7 +109,10 @@ private fun queryVideoEditors(ctx: Context, m: Media): List<VideoEditorApp> {
     }
 }
 
-private enum class VTool { Crop, Adjust, Filters, Effects, Audio, Speed }
+private enum class VTool { Crop, Adjust, Filters, Text, Draw, Effects, Audio, Speed }
+
+/** The "quick fix" values of the three adjustments it touches. */
+private val QuickFix = Adjustments(brightness = 0.012f, contrast = 1.105f, saturation = 1.2f)
 
 
 /**
@@ -150,6 +156,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
             var frames by remember { mutableStateOf<List<ImageBitmap?>>(emptyList()) }
             var exportProgress by remember { mutableStateOf<Int?>(null) }
             val latest by rememberUpdatedState(ed)
+            val annotate = remember { AnnotateState() }
 
             LaunchedEffect(Unit) {
                 val size = withContext(Dispatchers.IO) { VideoExport.videoSize(ctx, media.uri) }
@@ -295,6 +302,18 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                     val dw = w * q
                     val dh = h * q
                     val k = if (box != null) 1f else max(cw / (rw * q), ch / (rh * q))
+                    val annotating = when (tool) {
+                        VTool.Text -> Annotating.TEXT
+                        VTool.Draw -> Annotating.DRAW
+                        else -> Annotating.NONE
+                    }
+                    // the pixel adjustments in the preview (Android 13+); the vignette goes around the part that is kept
+                    val pixelEffect = if (android.os.Build.VERSION.SDK_INT >= 33) {
+                        remember(ed.adjust, ed.rotation, ed.mirror, ed.ratio, box, tool == VTool.Crop, dw, dh) {
+                            if (!ed.adjust.needsPixels || dw < 1f || dh < 1f) null
+                            else previewAdjustEffect(ed.adjust, dw.roundToInt().toFloat(), dh.roundToInt().toFloat(), keptPart(ed, tool == VTool.Crop))
+                        }
+                    } else null
                     with(density) {
                         Box(
                             Modifier.size(cw.toDp(), ch.toDp()).clip(RectangleShape)
@@ -318,11 +337,18 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                             ) {
                                 AndroidView(
                                     factory = { c -> android.view.TextureView(c).also { exo.setVideoTextureView(it) } },
-                                    update = { tv -> tv.setLayerPaint(colorPaint) },
+                                    update = { tv ->
+                                        tv.setLayerPaint(colorPaint)
+                                        if (android.os.Build.VERSION.SDK_INT >= 33) tv.setRenderEffect(pixelEffect)
+                                    },
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
                             if (box != null && tool == VTool.Crop) FreeCropBox(box, Modifier.matchParentSize()) { ed = ed.copy(box = it) }
+                            // texts and drawings belong to the finished picture, so they are hidden while cropping
+                            if (tool != VTool.Crop && (annotating != Annotating.NONE || ed.texts.isNotEmpty() || ed.strokes.isNotEmpty())) {
+                                AnnotationLayer(ed, annotating, annotate, Modifier.matchParentSize()) { ed = it }
+                            }
                         }
                     }
                 }
@@ -357,18 +383,21 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                         onSeek = { exo.seekTo(it) },
                     )
                     Spacer(Modifier.height(10.dp))
-                    val quick = ed.brightness == 0.04f && ed.contrast == 0.15f && ed.saturation == 0.2f
+                    val quick = ed.adjust.brightness == QuickFix.brightness && ed.adjust.contrast == QuickFix.contrast &&
+                        ed.adjust.saturation == QuickFix.saturation
                     Row(
                         Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         ToolTile(Icons.Outlined.AutoFixHigh, stringResource(R.string.ve_quickfix), quick) {
-                            ed = if (quick) ed.copy(brightness = 0f, contrast = 0f, saturation = 0f)
-                            else ed.copy(brightness = 0.04f, contrast = 0.15f, saturation = 0.2f)
+                            val to = if (quick) Adjustments() else QuickFix
+                            ed = ed.copy(adjust = ed.adjust.copy(brightness = to.brightness, contrast = to.contrast, saturation = to.saturation))
                         }
                         ToolTile(Icons.Outlined.CropRotate, stringResource(R.string.ve_crop), ed.rotation != 0 || ed.mirror || ed.ratio != null || ed.box != null) { openTool(VTool.Crop) }
                         ToolTile(Icons.Outlined.Tune, stringResource(R.string.ve_adjust), ed.hasAdjust && !quick) { openTool(VTool.Adjust) }
                         ToolTile(Icons.Outlined.PhotoFilter, stringResource(R.string.ve_filters), ed.filter != 0) { openTool(VTool.Filters) }
+                        ToolTile(Icons.Outlined.TextFields, stringResource(R.string.tool_text), ed.texts.isNotEmpty()) { openTool(VTool.Text) }
+                        ToolTile(Icons.Outlined.Brush, stringResource(R.string.tool_draw), ed.strokes.isNotEmpty()) { openTool(VTool.Draw) }
                         ToolTile(Icons.Outlined.AutoAwesome, stringResource(R.string.ve_effects), ed.fadeIn || ed.fadeOut) { openTool(VTool.Effects) }
                         ToolTile(Icons.Outlined.GraphicEq, stringResource(R.string.ve_audio), ed.mute || ed.volume != 1f || ed.denoise > 0) { openTool(VTool.Audio) }
                         ToolTile(Icons.Outlined.Speed, stringResource(R.string.ve_speed), ed.speed != 1f) { openTool(VTool.Speed) }
@@ -410,7 +439,14 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                         when (tool) {
                             VTool.Crop -> CropPanel(ed) { ed = it }
-                            VTool.Adjust -> AdjustPanel(ed) { ed = it }
+                            VTool.Adjust -> Column(Modifier.padding(horizontal = 12.dp)) {
+                                AdjustPanel(ed.adjust) { ed = ed.copy(adjust = it) }
+                                if (android.os.Build.VERSION.SDK_INT < 33 && ed.adjust.needsPixels) {
+                                    Text(stringResource(R.string.ve_adjust_note), style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            VTool.Text -> VideoTextPanel(ed, annotate) { ed = it }
+                            VTool.Draw -> VideoDrawPanel(ed, annotate) { ed = it }
                             VTool.Filters -> FiltersPanel(ed, frames.firstOrNull { it != null }) { ed = it }
                             VTool.Effects -> EffectsPanel(ed) { ed = it }
                             VTool.Audio -> AudioPanel(ed) { ed = it }
@@ -428,6 +464,8 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                                     VTool.Crop -> stringResource(R.string.ve_crop)
                                     VTool.Adjust -> stringResource(R.string.ve_adjust)
                                     VTool.Filters -> stringResource(R.string.ve_filters)
+                                    VTool.Text -> stringResource(R.string.tool_text)
+                                    VTool.Draw -> stringResource(R.string.tool_draw)
                                     VTool.Effects -> stringResource(R.string.ve_effects)
                                     VTool.Audio -> stringResource(R.string.ve_audio)
                                     VTool.Speed -> stringResource(R.string.ve_speed)
@@ -584,50 +622,31 @@ private fun CropPanel(ed: VideoEdits, onChange: (VideoEdits) -> Unit) {
     }
 }
 
-@Composable
-private fun AdjustPanel(ed: VideoEdits, onChange: (VideoEdits) -> Unit) {
-    var sel by remember { mutableIntStateOf(0) }
-    val names = listOf(
-        stringResource(R.string.ve_brightness), stringResource(R.string.ve_contrast), stringResource(R.string.ve_saturation),
-        stringResource(R.string.ve_warmth), stringResource(R.string.ve_tint),
-    )
-    val values = listOf(ed.brightness, ed.contrast, ed.saturation, ed.warmth, ed.tint)
-    fun set(i: Int, v: Float): VideoEdits = when (i) {
-        0 -> ed.copy(brightness = v)
-        1 -> ed.copy(contrast = v)
-        2 -> ed.copy(saturation = v)
-        3 -> ed.copy(warmth = v)
-        else -> ed.copy(tint = v)
+/**
+ * The part of the (not yet turned) video that survives the crop, as l, t, r, b fractions. The crop is set on the
+ * picture as seen (turned, then mirrored), so both are undone here.
+ */
+private fun keptPart(ed: VideoEdits, cropping: Boolean): FloatArray {
+    var box = floatArrayOf(0f, 0f, 1f, 1f)
+    val free = ed.box
+    val ratio = ed.ratio
+    if (free != null) {
+        if (!cropping) box = free.toFloatArray()
+    } else if (ratio != null && ed.rotatedW > 0 && ed.rotatedH > 0) {
+        box = cropFor(ed.rotatedW, ed.rotatedH, ratio)
     }
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            names.forEachIndexed { i, n ->
-                Column(
-                    Modifier.width(92.dp).height(76.dp).clip(RoundedCornerShape(18.dp))
-                        .background(if (i == sel) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer)
-                        .clickable { sel = i }.padding(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(n, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "%+d".format((values[i] * 100f).roundToInt()), style = MaterialTheme.typography.titleMedium,
-                        color = if (values[i] != 0f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    )
-                }
-            }
-        }
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Slider(
-                value = values[sel], onValueChange = { onChange(set(sel, (it * 100f).roundToInt() / 100f)) },
-                valueRange = -1f..1f, modifier = Modifier.weight(1f),
-            )
-            TextButton({ onChange(set(sel, 0f)) }) { Text(stringResource(R.string.ve_reset)) }
+    fun local(x: Float, y: Float): Pair<Float, Float> {
+        val mx = if (ed.mirror) 1f - x else x
+        return when (ed.rotation) {
+            90 -> y to 1f - mx
+            180 -> 1f - mx to 1f - y
+            270 -> 1f - y to mx
+            else -> mx to y
         }
     }
+    val (x0, y0) = local(box[0], box[1])
+    val (x1, y1) = local(box[2], box[3])
+    return floatArrayOf(minOf(x0, x1), minOf(y0, y1), maxOf(x0, x1), maxOf(y0, y1))
 }
 
 @Composable

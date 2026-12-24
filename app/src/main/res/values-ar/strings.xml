@@ -463,6 +463,7 @@
         <item>محرر الصور: الضغط المطوّل على الصورة في الفلاتر أو الضبط يعرض الأصلية.</item>
         <item>محرر الفيديو: قص حر بالأبعاد التي تختارها.</item>
         <item>محرر الصور: ممحاة سحرية لحذف العناصر غير المرغوبة.</item>
+        <item>محرر الفيديو: كل ضبط محرر الصور، مع الكتابة والرسم على الفيديو.</item>
     </string-array>
     <string-array name="changes_1_8">
         <item>المستندات والتخصيص</item>
@@ -537,4 +538,6 @@
     <string name="magic_failed">تعذرت الإزالة، جرّب مساحة أصغر</string>
     <string name="collage_gap">المسافة</string>
     <string name="collage_border">الإطار</string>
+    <string name="ve_clear_drawing">مسح الرسم</string>
+    <string name="ve_adjust_note">الظلال والإضاءة وHDR والحدة ولون البشرة والتظليل بتظهر بعد الحفظ على هذا الهاتف.</string>
 </resources>
