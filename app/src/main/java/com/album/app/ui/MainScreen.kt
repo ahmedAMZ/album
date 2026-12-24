@@ -63,7 +63,7 @@ private val tabs = listOf(
 
 private val TOP_BAR_HEIGHT = 56.dp
 
-@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit) {
     val ctx = LocalContext.current
@@ -131,6 +131,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
     }
 
     val selItems = remember(selected, byId) { selected.mapNotNull { byId[it] } }
+    var scanItems by remember { mutableStateOf<List<Media>?>(null) }       // pictures being turned into one PDF
 
     // ---- Move / copy to any folder (needs "All files access") ----
     var transferMove by remember { mutableStateOf<Boolean?>(null) }        // true = move, false = copy
@@ -543,6 +544,8 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                     tonalElevation = if (Glass.enabled) 0.dp else 6.dp,
                     shadowElevation = if (Glass.enabled) 0.dp else 10.dp,
                 ) {
+                    // slightly tighter buttons, so that all of them fit on a narrow phone
+                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 42.dp) {
                     Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (selectingFolders) {
                             IconButton({ startTransfer(false, folders = true) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_to)) }
@@ -556,10 +559,13 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                             IconButton({ MediaActions.share(ctx, selItems) }) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
                             IconButton({ startTransfer(false) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_to)) }
                             IconButton({ startTransfer(true) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.move_to)) }
+                            IconButton({ scanItems = selItems.filter { !it.isVideo } }, enabled = hasImages) {
+                                Icon(Icons.Outlined.DocumentScanner, stringResource(R.string.scan_button))
+                            }
                             // One rotate button: a tap turns clockwise, a long press turns counter-clockwise.
                             val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
                             Box(
-                                Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+                                Modifier.size(42.dp).clip(CircleShape).combinedClickable(
                                     enabled = hasImages,
                                     onClick = { rotateSelected(90) },
                                     onLongClick = {
@@ -578,6 +584,7 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
                             if (Vault.enabled) IconButton({ addToVault(selItems) }) { Icon(Icons.Outlined.Shield, stringResource(R.string.vault_add_button)) }
                             IconButton({ launchSender(MediaActions.trash(ctx, selItems, true)) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
                         }
+                    }
                     }
                 }
             }
@@ -628,6 +635,11 @@ fun MainScreen(vm: MainViewModel, st: MainState, onOpen: (ViewerRequest) -> Unit
             visible = st.showVault,
             enter = fadeIn() + slideInVertically { it / 14 }, exit = fadeOut() + slideOutVertically { it / 14 },
         ) { VaultHost { st.showVault = false } }
+
+        // ---- scanner: the selected pictures become one PDF ----
+        scanItems?.let { list ->
+            BatchScanScreen(list, onClose = { scanItems = null }, onExported = { scanItems = null; vm.clearSelection() })
+        }
     }
 
     vaultProgress?.let { (n, total) ->

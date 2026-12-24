@@ -1,4 +1,5 @@
 Documents and personalisation
+Scan several papers at once: select them, tap Scanner to crop and clean them all, and export one PDF.
 Document mode in the photo editor: detects the sheet, crops and straightens it, and cleans it up for printing.
 An eraser for drawings and texts in the photo editor.
 Choose the app icon from six designs.

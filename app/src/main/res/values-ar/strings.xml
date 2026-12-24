@@ -452,6 +452,7 @@
     <string name="doc_bw">أبيض وأسود</string>
     <string-array name="changes_1_8">
         <item>المستندات والتخصيص</item>
+        <item>مسح عدة أوراق مرة واحدة: حددها واضغط الماسح لقصها وتحسينها كلها وتصديرها في ملف PDF واحد.</item>
         <item>وضع المستندات في محرر الصور: اكتشاف حواف الورقة وقصها وضبط ميلها وتحسينها للطباعة.</item>
         <item>ممحاة للرسم والنصوص في محرر الصور.</item>
         <item>اختيار أيقونة التطبيق من ستة أشكال.</item>
@@ -461,4 +462,19 @@
         <item>تحسين شاشتي المخفيات والخزنة: فلاتر وشريط سفلي لإظهار الملفات أو استعادتها.</item>
         <item>تسهيل ضبط Album كتطبيق أساسي للصور والفيديوهات.</item>
     </string-array>
+    <string name="scan_button">ماسح المستندات</string>
+    <string name="scan_title">الماسح · %1$d صفحات</string>
+    <string name="scan_export">تصدير PDF</string>
+    <string name="scan_detecting">جاري القص التلقائي… %1$d / %2$d</string>
+    <string name="scan_page">صفحة %1$d</string>
+    <string name="scan_not_found">لم يتم اكتشاف الورقة، الصورة كاملة</string>
+    <string name="scan_adjust">تعديل الأركان</string>
+    <string name="scan_up">تحريك لأعلى</string>
+    <string name="scan_down">تحريك لأسفل</string>
+    <string name="scan_remove">حذف الصفحة</string>
+    <string name="scan_exporting">جاري إنشاء ملف PDF</string>
+    <string name="scan_saved">تم حفظ ملف PDF</string>
+    <string name="scan_open">فتح</string>
+    <string name="scan_no_app">لا يوجد تطبيق يفتح هذا الملف</string>
+    <string name="scan_failed">تعذر إنشاء ملف PDF</string>
 </resources>

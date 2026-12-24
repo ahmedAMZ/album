@@ -452,6 +452,7 @@
     <string name="doc_bw">Black &amp; white</string>
     <string-array name="changes_1_8">
         <item>Documents and personalisation</item>
+        <item>Scan several papers at once: select them, tap Scanner to crop and clean them all, and export one PDF.</item>
         <item>Document mode in the photo editor: detects the sheet, crops and straightens it, and cleans it up for printing.</item>
         <item>An eraser for drawings and texts in the photo editor.</item>
         <item>Choose the app icon from six designs.</item>
@@ -461,4 +462,19 @@
         <item>Better hidden items and vault screens: filters and a bottom bar to show or restore files.</item>
         <item>Easier to set Album as the default app for photos and videos.</item>
     </string-array>
+    <string name="scan_button">Scanner</string>
+    <string name="scan_title">Scanner · %1$d pages</string>
+    <string name="scan_export">Export PDF</string>
+    <string name="scan_detecting">Cropping automatically… %1$d / %2$d</string>
+    <string name="scan_page">Page %1$d</string>
+    <string name="scan_not_found">Sheet not found, using the whole photo</string>
+    <string name="scan_adjust">Adjust corners</string>
+    <string name="scan_up">Move up</string>
+    <string name="scan_down">Move down</string>
+    <string name="scan_remove">Remove page</string>
+    <string name="scan_exporting">Creating the PDF</string>
+    <string name="scan_saved">PDF saved</string>
+    <string name="scan_open">Open</string>
+    <string name="scan_no_app">No app can open this file</string>
+    <string name="scan_failed">Could not create the PDF</string>
 </resources>

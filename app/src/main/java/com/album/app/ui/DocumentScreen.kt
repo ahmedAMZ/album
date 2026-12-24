@@ -38,7 +38,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /** Corners as fractions of the picture: top-left, top-right, bottom-right, bottom-left. */
-private val WholePicture = listOf(Offset(0f, 0f), Offset(1f, 0f), Offset(1f, 1f), Offset(0f, 1f))
+internal val WholePicture = listOf(Offset(0f, 0f), Offset(1f, 0f), Offset(1f, 1f), Offset(0f, 1f))
 
 private fun scaled(b: Bitmap, maxSide: Int): Bitmap {
     val k = maxSide.toFloat() / maxOf(b.width, b.height)
@@ -47,14 +47,14 @@ private fun scaled(b: Bitmap, maxSide: Int): Bitmap {
 
 private fun pixels(b: Bitmap) = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
 
-private fun autoCorners(b: Bitmap): List<Offset>? {
+internal fun autoCorners(b: Bitmap): List<Offset>? {
     val s = scaled(b, 500)
     val q = DocumentScan.detect(pixels(s), s.width, s.height) ?: return null
     return List(4) { Offset((q[2 * it] / s.width).coerceIn(0f, 1f), (q[2 * it + 1] / s.height).coerceIn(0f, 1f)) }
 }
 
 /** The straightened and cleaned page cut out of [b]. */
-private fun buildPage(b: Bitmap, corners: List<Offset>, look: DocumentScan.Look, maxSide: Int): Bitmap {
+internal fun buildPage(b: Bitmap, corners: List<Offset>, look: DocumentScan.Look, maxSide: Int): Bitmap {
     val q = DocumentScan.order(FloatArray(8) { val c = corners[it / 2]; if (it % 2 == 0) c.x * b.width else c.y * b.height })
     val (w, h) = DocumentScan.pageSize(q, maxSide)
     val out = DocumentScan.warp(pixels(b), b.width, b.height, q, w, h)
@@ -62,7 +62,7 @@ private fun buildPage(b: Bitmap, corners: List<Offset>, look: DocumentScan.Look,
     return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
 }
 
-private fun lookLabel(l: DocumentScan.Look) = when (l) {
+internal fun lookLabel(l: DocumentScan.Look) = when (l) {
     DocumentScan.Look.ORIGINAL -> R.string.doc_original
     DocumentScan.Look.COLOR -> R.string.doc_color
     DocumentScan.Look.GRAY -> R.string.doc_gray
@@ -160,7 +160,7 @@ fun DocumentScreen(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Uni
 
 /** The photo with the outline of the sheet: drag a corner, or the middle of a side. A magnifier shows what is under the finger. */
 @Composable
-private fun CornerPicker(source: Bitmap, corners: List<Offset>, onChange: (List<Offset>) -> Unit) {
+internal fun CornerPicker(source: Bitmap, corners: List<Offset>, onChange: (List<Offset>) -> Unit) {
     val image = remember(source) { source.asImageBitmap() }
     val now by rememberUpdatedState(corners)
     val change by rememberUpdatedState(onChange)
