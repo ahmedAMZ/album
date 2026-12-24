@@ -434,4 +434,5 @@
     <string name="icon_stack">Stack</string>
     <string name="icon_bloom">Bloom</string>
     <string name="icon_minimal">Minimal</string>
+    <string name="replay_video">Play again</string>
 </resources>

@@ -434,4 +434,5 @@
     <string name="icon_stack">ألبوم</string>
     <string name="icon_bloom">ألوان</string>
     <string name="icon_minimal">بسيط</string>
+    <string name="replay_video">إعادة تشغيل الفيديو</string>
 </resources>

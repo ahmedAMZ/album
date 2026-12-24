@@ -110,6 +110,8 @@ fun VideoPlayerScreen(
     }
 
     var playing by remember { mutableStateOf(true) }
+    var ended by remember(player) { mutableStateOf(false) }         // reached the end: offer to play it again
+    fun replay() { player.seekTo(0L); player.play() }
     var pos by remember { mutableLongStateOf(0L) }
     var dur by remember { mutableLongStateOf(media.durationMs.coerceAtLeast(1L)) }
     var locked by remember { mutableStateOf(false) }
@@ -163,6 +165,7 @@ fun VideoPlayerScreen(
             override fun onRenderedFirstFrame() { gotFrame = true }
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
             override fun onPlaybackStateChanged(state: Int) {
+                ended = state == Player.STATE_ENDED
                 if (state == Player.STATE_READY) { dur = player.duration.coerceAtLeast(1L) }
             }
             override fun onPlayerError(e: PlaybackException) {
@@ -421,8 +424,11 @@ fun VideoPlayerScreen(
                     IconButton({ player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)) }, Modifier.size(56.dp)) {
                         Icon(Icons.Filled.Replay10, null, Modifier.size(36.dp), tint = Color.White)
                     }
-                    FilledIconButton({ if (playing) player.pause() else player.play() }, Modifier.size(72.dp)) {
-                        Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, Modifier.size(40.dp))
+                    FilledIconButton({ if (ended) replay() else if (playing) player.pause() else player.play() }, Modifier.size(72.dp)) {
+                        Icon(
+                            if (ended) Icons.Filled.Replay else if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            if (ended) stringResource(R.string.replay_video) else null, Modifier.size(40.dp),
+                        )
                     }
                     IconButton({ player.seekTo((player.currentPosition + 10_000).coerceAtMost(dur)) }, Modifier.size(56.dp)) {
                         Icon(Icons.Filled.Forward10, null, Modifier.size(36.dp), tint = Color.White)
@@ -443,6 +449,13 @@ fun VideoPlayerScreen(
                         Text(formatDuration(dur), color = Color.White, style = MaterialTheme.typography.labelLarge)
                     }
                 }
+            }
+        }
+
+        // The video is over and the controls are hidden: the replay button shows on its own.
+        if (ended && !controls && !locked) {
+            FilledIconButton({ replay() }, Modifier.align(Alignment.Center).size(72.dp)) {
+                Icon(Icons.Filled.Replay, stringResource(R.string.replay_video), Modifier.size(40.dp))
             }
         }
 
