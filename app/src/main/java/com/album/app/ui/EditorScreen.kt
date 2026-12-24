@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
@@ -158,6 +159,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
     var dialogText by remember { mutableStateOf("") }
 
     var cropRatio by remember { mutableStateOf<Float?>(null) }
+    var freeCrop by remember { mutableStateOf<FloatArray?>(null) }   // the box of the free crop: l, t, r, b (0..1 of the picture)
     var saving by remember { mutableStateOf(false) }
     var documentOpen by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
@@ -185,7 +187,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
         val s = history.lastOrNull() ?: return
         base = s.base; strokes = s.strokes; texts = s.texts
         history = history.dropLast(1)
-        selectedId = null; cropRatio = null
+        selectedId = null; cropRatio = null; freeCrop = null
     }
     fun applyAnnotated(a: Annotated) { strokes = a.strokes; texts = a.texts }
 
@@ -235,7 +237,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
             onDone = { page ->
                 push()
                 base = page; strokes = emptyList(); texts = emptyList()
-                selectedId = null; cropRatio = null; documentOpen = false
+                selectedId = null; cropRatio = null; freeCrop = null; documentOpen = false
             },
         )
         return
@@ -263,10 +265,12 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                 val image = remember(bmp) { bmp.asImageBitmap() }
                 val matrix = remember(preset, adjust) { colorMatrixFor(preset, adjust) }
                 val filter = remember(matrix) { ColorFilter.colorMatrix(ColorMatrix(matrix)) }
-                val crop = cropRatio?.let { cropFor(bmp.width, bmp.height, it) }
+                val crop = freeCrop ?: cropRatio?.let { cropFor(bmp.width, bmp.height, it) }
 
                 Canvas(
                     Modifier.fillMaxSize()
+                        // room for the crop handles, away from the system back gesture at the screen edges
+                        .padding(if (tool == EditTool.CROP) 20.dp else 0.dp)
                         .pointerInput(activeTool, bmp) {
                             fun norm(o: Offset): Offset {
                                 val f = fitRect(size.width.toFloat(), size.height.toFloat(), bmp.width, bmp.height)
@@ -366,6 +370,26 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                                         }
                                     },
                                 )
+                                EditTool.CROP -> {
+                                    var grip = 0
+                                    detectDragGestures(
+                                        onDragStart = { o ->
+                                            val box = freeCrop
+                                            val f = f0()
+                                            grip = if (box == null) 0 else cropGrip(
+                                                box, o.x - f.left, o.y - f.top, f.width, f.height, 32.dp.toPx(),
+                                            )
+                                        },
+                                        onDrag = { ch, d ->
+                                            val box = freeCrop
+                                            if (box != null && grip != 0) {
+                                                ch.consume()
+                                                val f = f0()
+                                                freeCrop = dragCrop(box, grip, d.x / f.width, d.y / f.height, 48.dp.toPx() / f.width, 48.dp.toPx() / f.height)
+                                            }
+                                        },
+                                    )
+                                }
                                 else -> {}
                             }
                         },
@@ -404,6 +428,26 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                         drawRect(dim, Offset(fit.left, t), Size(l - fit.left, b - t))
                         drawRect(dim, Offset(r, t), Size(fit.right - r, b - t))
                         drawRect(Color.White, Offset(l, t), Size(r - l, b - t), style = Stroke(width = 3f))
+                        if (freeCrop != null) {
+                            // thirds grid, corner brackets and a bar in the middle of every side: the places to drag
+                            val thin = Color.White.copy(alpha = 0.45f)
+                            for (i in 1..2) {
+                                val x = l + (r - l) * i / 3f
+                                val y = t + (b - t) * i / 3f
+                                drawLine(thin, Offset(x, t), Offset(x, b), 1.dp.toPx())
+                                drawLine(thin, Offset(l, y), Offset(r, y), 1.dp.toPx())
+                            }
+                            val len = minOf(22.dp.toPx(), (r - l) / 3f, (b - t) / 3f)
+                            val thick = 5.dp.toPx()
+                            for ((x, dx) in listOf(l to len, r to -len)) for ((y, dy) in listOf(t to len, b to -len)) {
+                                drawLine(Color.White, Offset(x, y), Offset(x + dx, y), thick, StrokeCap.Round)
+                                drawLine(Color.White, Offset(x, y), Offset(x, y + dy), thick, StrokeCap.Round)
+                            }
+                            val cx = (l + r) / 2f
+                            val cy = (t + b) / 2f
+                            for (y in listOf(t, b)) drawLine(Color.White, Offset(cx - len / 2, y), Offset(cx + len / 2, y), thick, StrokeCap.Round)
+                            for (x in listOf(l, r)) drawLine(Color.White, Offset(x, cy - len / 2), Offset(x, cy + len / 2), thick, StrokeCap.Round)
+                        }
                     }
                 }
             }
@@ -511,21 +555,28 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                                 R.string.crop_original to null, R.string.crop_1_1 to 1f, R.string.crop_4_3 to 4f / 3f,
                                 R.string.crop_3_4 to 3f / 4f, R.string.crop_16_9 to 16f / 9f, R.string.crop_9_16 to 9f / 16f,
                             )
-                            ratios.forEach { (label, r) ->
-                                FilterChip(cropRatio == r, { cropRatio = r }, { Text(stringResource(label)) })
+                            ratios.forEachIndexed { i, (label, r) ->
+                                FilterChip(freeCrop == null && cropRatio == r, { cropRatio = r; freeCrop = null }, { Text(stringResource(label)) })
+                                if (i == 0) {                  // "Free" sits right after "Original"
+                                    FilterChip(
+                                        freeCrop != null,
+                                        { cropRatio = null; if (freeCrop == null) freeCrop = floatArrayOf(0.08f, 0.08f, 0.92f, 0.92f) },
+                                        { Text(stringResource(R.string.crop_free)) },
+                                    )
+                                }
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             IconButton({
                                 if (bmp != null) {
                                     push(); applyAnnotated(Annotated(strokes, texts).rotated(false, bmp.width, bmp.height))
-                                    base = rotateBitmap(bmp, false); cropRatio = null
+                                    base = rotateBitmap(bmp, false); cropRatio = null; freeCrop = null
                                 }
                             }) { Icon(Icons.Outlined.RotateLeft, stringResource(R.string.rotate_left)) }
                             IconButton({
                                 if (bmp != null) {
                                     push(); applyAnnotated(Annotated(strokes, texts).rotated(true, bmp.width, bmp.height))
-                                    base = rotateBitmap(bmp, true); cropRatio = null
+                                    base = rotateBitmap(bmp, true); cropRatio = null; freeCrop = null
                                 }
                             }) { Icon(Icons.Outlined.RotateRight, stringResource(R.string.rotate_right)) }
                             IconButton({
@@ -537,14 +588,13 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                             Spacer(Modifier.weight(1f))
                             Button(
                                 onClick = {
-                                    val r = cropRatio
-                                    if (bmp != null && r != null) {
-                                        val c = cropFor(bmp.width, bmp.height, r)
+                                    val c = freeCrop ?: cropRatio?.let { r -> bmp?.let { cropFor(it.width, it.height, r) } }
+                                    if (bmp != null && c != null) {
                                         push(); applyAnnotated(Annotated(strokes, texts).cropped(c))
-                                        base = cropBitmap(bmp, c); cropRatio = null
+                                        base = cropBitmap(bmp, c); cropRatio = null; freeCrop = null
                                     }
                                 },
-                                enabled = cropRatio != null,
+                                enabled = cropRatio != null || freeCrop != null,
                             ) { Text(stringResource(R.string.crop_apply)) }
                         }
                     }
@@ -560,7 +610,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                     Column(
                         Modifier.clickable {
                             if (t == EditTool.DOCUMENT) { if (base != null) documentOpen = true }
-                            else { tool = t; if (t != EditTool.CROP) cropRatio = null }
+                            else { tool = t; if (t != EditTool.CROP) { cropRatio = null; freeCrop = null } }
                         }.padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {

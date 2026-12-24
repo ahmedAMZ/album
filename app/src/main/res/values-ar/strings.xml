@@ -461,6 +461,7 @@
         <item>تقسيم الإعدادات إلى أقسام.</item>
         <item>تحسين شاشتي المخفيات والخزنة: فلاتر وشريط سفلي لإظهار الملفات أو استعادتها.</item>
         <item>تسهيل ضبط Album كتطبيق أساسي للصور والفيديوهات.</item>
+        <item>قص حر في محرر الصور بمربع تتحكم فيه من الأركان والجوانب أو تحركه كله.</item>
     </string-array>
     <string name="scan_button">ماسح المستندات</string>
     <string name="scan_title">الماسح · %1$d صفحات</string>
@@ -477,4 +478,5 @@
     <string name="scan_open">فتح</string>
     <string name="scan_no_app">لا يوجد تطبيق يفتح هذا الملف</string>
     <string name="scan_failed">تعذر إنشاء ملف PDF</string>
+    <string name="crop_free">حر</string>
 </resources>

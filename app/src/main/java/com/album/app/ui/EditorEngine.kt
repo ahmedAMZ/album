@@ -235,6 +235,52 @@ fun cropFor(bw: Int, bh: Int, ratio: Float): FloatArray {
     return floatArrayOf(l, t, 1f - l, 1f - t)
 }
 
+// ---------------------------------------------------------------- free crop box
+
+private const val LEFT = 1
+private const val TOP = 2
+private const val RIGHT = 4
+private const val BOTTOM = 8
+
+/**
+ * What a finger at ([x], [y]) takes hold of, for a box (l, t, r, b as fractions) on a picture of [w] x [h] pixels:
+ * a corner, a side, the whole box (inside it) or nothing (0).
+ */
+fun cropGrip(box: FloatArray, x: Float, y: Float, w: Float, h: Float, reach: Float): Int {
+    val l = box[0] * w
+    val t = box[1] * h
+    val r = box[2] * w
+    val b = box[3] * h
+    if (x < l - reach || x > r + reach || y < t - reach || y > b + reach) return 0
+    var grip = 0
+    // the nearer of two opposite sides, so a small box can still be resized both ways
+    val dl = kotlin.math.abs(x - l)
+    val dr = kotlin.math.abs(x - r)
+    val dt = kotlin.math.abs(y - t)
+    val db = kotlin.math.abs(y - b)
+    if (minOf(dl, dr) <= minOf(reach, (r - l) / 3f)) grip = grip or (if (dl < dr) LEFT else RIGHT)
+    if (minOf(dt, db) <= minOf(reach, (b - t) / 3f)) grip = grip or (if (dt < db) TOP else BOTTOM)
+    return if (grip != 0) grip else LEFT or TOP or RIGHT or BOTTOM
+}
+
+/** The box after moving what [grip] holds by ([dx], [dy]); it stays on the picture and never below the minimum size. */
+fun dragCrop(box: FloatArray, grip: Int, dx: Float, dy: Float, minW: Float, minH: Float): FloatArray {
+    var l = box[0]
+    var t = box[1]
+    var r = box[2]
+    var b = box[3]
+    if (grip == (LEFT or TOP or RIGHT or BOTTOM)) {
+        val mx = dx.coerceIn(-l, 1f - r)
+        val my = dy.coerceIn(-t, 1f - b)
+        return floatArrayOf(l + mx, t + my, r + mx, b + my)
+    }
+    if (grip and LEFT != 0) l = (l + dx).coerceIn(0f, maxOf(0f, r - minW))
+    if (grip and RIGHT != 0) r = (r + dx).coerceIn(minOf(1f, l + minW), 1f)
+    if (grip and TOP != 0) t = (t + dy).coerceIn(0f, maxOf(0f, b - minH))
+    if (grip and BOTTOM != 0) b = (b + dy).coerceIn(minOf(1f, t + minH), 1f)
+    return floatArrayOf(l, t, r, b)
+}
+
 class Annotated(val strokes: List<EditStroke>, val texts: List<EditText>)
 
 fun rotateBitmap(src: Bitmap, clockwise: Boolean): Bitmap =

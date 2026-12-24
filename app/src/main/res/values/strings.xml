@@ -461,6 +461,7 @@
         <item>Settings are arranged in sections.</item>
         <item>Better hidden items and vault screens: filters and a bottom bar to show or restore files.</item>
         <item>Easier to set Album as the default app for photos and videos.</item>
+        <item>A free crop box in the photo editor: drag its corners, sides or the whole box.</item>
     </string-array>
     <string name="scan_button">Scanner</string>
     <string name="scan_title">Scanner · %1$d pages</string>
@@ -477,4 +478,5 @@
     <string name="scan_open">Open</string>
     <string name="scan_no_app">No app can open this file</string>
     <string name="scan_failed">Could not create the PDF</string>
+    <string name="crop_free">Free</string>
 </resources>

@@ -8,3 +8,4 @@ Liquid glass effect for the floating bars, which can be turned on or off.
 Settings are arranged in sections.
 Better hidden items and vault screens: filters and a bottom bar to show or restore files.
 Easier to set Album as the default app for photos and videos.
+A free crop box in the photo editor: drag its corners, sides or the whole box.
