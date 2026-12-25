@@ -247,7 +247,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                 exportProgress = 0
                 fun failed(reason: String) {
                     out.delete()
-                    if (attempt + 1 < VideoExport.ATTEMPTS) export(attempt + 1)     // try again with other settings
+                    if (attempt + 1 < VideoExport.ATTEMPTS) export(attempt + 1)     // try again, smaller
                     else {
                         exportProgress = null
                         exportError = reason

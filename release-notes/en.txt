@@ -15,4 +15,4 @@ Photo and video editors: long-press an edit button to reset it to the original.
 Magic eraser: keeps your zoom, and two fingers zoom and move the picture while you paint.
 Size sliders (brush, eraser, text and more) now go from thin to thick, with a dot that shows the size.
 Photo grid: tap a photo to zoom, move and trim it on its own.
-Video editor: saves at the original resolution and quality, fixes for saving HDR and large videos, and a failure now says why.
+Video editor: saving is fixed for more videos (HDR and large ones), and a failure now says why.
