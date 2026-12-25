@@ -562,7 +562,6 @@ object VideoExport {
             ctx,
             decoderFactory,
             Clock.DEFAULT,
-            null,
         )
         val transformer = Transformer.Builder(ctx)
             .setAssetLoaderFactory(assetLoaderFactory)
