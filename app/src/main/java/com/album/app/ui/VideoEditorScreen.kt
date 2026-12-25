@@ -159,6 +159,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
             var pos by remember { mutableLongStateOf(0L) }
             var frames by remember { mutableStateOf<List<ImageBitmap?>>(emptyList()) }
             var exportProgress by remember { mutableStateOf<Int?>(null) }
+            var exportError by remember { mutableStateOf<String?>(null) }
             val latest by rememberUpdatedState(ed)
             val annotate = remember { AnnotateState() }
             var confirmClear by remember { mutableStateOf<VTool?>(null) }   // texts / drawings have no undo: ask first
@@ -241,31 +242,53 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
             }
             BackHandler { requestClose() }
 
-            fun save() {
-                exo.pause()
+            fun export(attempt: Int) {
                 val out = File(ctx.cacheDir, "export_${System.currentTimeMillis()}.mp4")
                 exportProgress = 0
+                fun failed(reason: String) {
+                    out.delete()
+                    if (attempt + 1 < VideoExport.ATTEMPTS) export(attempt + 1)     // try again with other settings
+                    else {
+                        exportProgress = null
+                        exportError = reason
+                    }
+                }
                 try {
-                    transformer[0] = VideoExport.start(ctx, media.uri, ed, out) { ok ->
+                    transformer[0] = VideoExport.start(ctx, media.uri, ed, out, attempt) { error ->
                         transformer[0] = null
-                        scope.launch {
-                            val saved = ok && withContext(Dispatchers.IO) {
-                                saveVideoCopy(ctx, out, media.name.substringBeforeLast('.') + "_edited.mp4", media.dateTaken)
+                        if (error != null) failed(error)
+                        else scope.launch {
+                            val saved = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    saveVideoCopy(ctx, out, media.name.substringBeforeLast('.') + "_edited.mp4", media.dateTaken)
+                                }
                             }
                             out.delete()
                             exportProgress = null
-                            if (saved) {
+                            if (saved.getOrDefault(false)) {
                                 Toast.makeText(ctx, R.string.ve_saved, Toast.LENGTH_SHORT).show()
                                 onSaved()
                             } else {
-                                Toast.makeText(ctx, R.string.ve_failed, Toast.LENGTH_LONG).show()
+                                exportError = "GALLERY\n" + saved.exceptionOrNull()?.message.orEmpty()
                             }
                         }
                     }
-                } catch (_: Throwable) {
-                    exportProgress = null
-                    Toast.makeText(ctx, R.string.ve_failed, Toast.LENGTH_LONG).show()
+                } catch (t: Throwable) {
+                    failed("${t.javaClass.simpleName}: ${t.message.orEmpty().take(200)}")
                 }
+            }
+            fun save() {
+                exo.pause()
+                export(0)
+            }
+            // what went wrong, so that it can be read (or screenshotted) instead of only "failed"
+            exportError?.let { reason ->
+                AlertDialog(
+                    onDismissRequest = { exportError = null },
+                    title = { Text(stringResource(R.string.ve_failed)) },
+                    text = { androidx.compose.foundation.text.selection.SelectionContainer { Text(reason) } },
+                    confirmButton = { TextButton({ exportError = null }) { Text(stringResource(R.string.ok)) } },
+                )
             }
 
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {

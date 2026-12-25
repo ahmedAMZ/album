@@ -468,6 +468,7 @@
         <item>Magic eraser: keeps your zoom, and two fingers zoom and move the picture while you paint.</item>
         <item>Size sliders (brush, eraser, text and more) now go from thin to thick, with a dot that shows the size.</item>
         <item>Photo grid: tap a photo to zoom, move and trim it on its own.</item>
+        <item>Video editor: saves at the original resolution and quality, fixes for saving HDR and large videos, and a failure now says why.</item>
     </string-array>
     <string-array name="changes_1_8">
         <item>Documents and personalisation</item>
