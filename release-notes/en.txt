@@ -11,3 +11,4 @@ Photo editor: hold the picture in Filters or Adjust to see the original.
 Video editor: a free crop box with any size you choose.
 Photo editor: a magic eraser to remove unwanted things.
 Video editor: all the photo adjustments, plus text and drawing on the video.
+Photo and video editors: long-press an edit button to reset it to the original.

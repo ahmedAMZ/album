@@ -464,6 +464,7 @@
         <item>Video editor: a free crop box with any size you choose.</item>
         <item>Photo editor: a magic eraser to remove unwanted things.</item>
         <item>Video editor: all the photo adjustments, plus text and drawing on the video.</item>
+        <item>Photo and video editors: long-press an edit button to reset it to the original.</item>
     </string-array>
     <string-array name="changes_1_8">
         <item>Documents and personalisation</item>
@@ -540,4 +541,8 @@
     <string name="collage_border">Border</string>
     <string name="ve_clear_drawing">Clear drawing</string>
     <string name="ve_adjust_note">Shadows, highlights, HDR, sharpness, skin tone and vignette show after saving on this phone.</string>
+    <string name="hold_reset_hint">Long-press an edit button to reset it to the original</string>
+    <string name="hold_reset_done">Reset to original</string>
+    <string name="hold_clear_texts">Delete all texts?</string>
+    <string name="hold_clear_drawing">Delete all drawings?</string>
 </resources>

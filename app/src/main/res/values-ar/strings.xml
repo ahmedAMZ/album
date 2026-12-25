@@ -464,6 +464,7 @@
         <item>محرر الفيديو: قص حر بالأبعاد التي تختارها.</item>
         <item>محرر الصور: ممحاة سحرية لحذف العناصر غير المرغوبة.</item>
         <item>محرر الفيديو: كل ضبط محرر الصور، مع الكتابة والرسم على الفيديو.</item>
+        <item>محرر الصور والفيديو: الضغط المطول على زر أي تعديل يلغيه ويرجع القيمة الأصلية.</item>
     </string-array>
     <string-array name="changes_1_8">
         <item>المستندات والتخصيص</item>
@@ -540,4 +541,8 @@
     <string name="collage_border">الإطار</string>
     <string name="ve_clear_drawing">مسح الرسم</string>
     <string name="ve_adjust_note">الظلال والإضاءة وHDR والحدة ولون البشرة والتظليل بتظهر بعد الحفظ على هذا الهاتف.</string>
+    <string name="hold_reset_hint">اضغط مطولاً على زر أي تعديل لإلغائه والرجوع للأصل</string>
+    <string name="hold_reset_done">تمت إعادة الضبط</string>
+    <string name="hold_clear_texts">حذف كل النصوص؟</string>
+    <string name="hold_clear_drawing">حذف كل الرسم؟</string>
 </resources>

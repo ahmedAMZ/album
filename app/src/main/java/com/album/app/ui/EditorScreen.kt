@@ -1,5 +1,10 @@
 package com.album.app.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextAlign
 import com.album.app.ui.theme.albumDarkScheme
 import kotlinx.coroutines.ensureActive
 import android.content.Context
@@ -143,6 +148,7 @@ fun EditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
     val ctx = LocalContext.current
@@ -179,6 +185,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
     var cropRatio by remember { mutableStateOf<Float?>(null) }
     var freeCrop by remember { mutableStateOf<FloatArray?>(null) }   // the box of the free crop: l, t, r, b (0..1 of the picture)
     var saving by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
     var documentOpen by remember { mutableStateOf(false) }
     var collageOpen by remember { mutableStateOf(false) }
     var magicOpen by remember { mutableStateOf(false) }
@@ -725,14 +732,33 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                 }
             }
             val editors = remember(media.id) { queryEditors(ctx, media) }
+            Text(
+                stringResource(R.string.hold_reset_hint), Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 6.dp, start = 6.dp, end = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
                 EditTool.entries.filter { it != EditTool.ERASER }.forEach { t ->
                     val sel = t == tool
+                    fun resetTool() {
+                        val done = when (t) {
+                            EditTool.FILTER -> (preset != FilterPreset.NONE).also { preset = FilterPreset.NONE }
+                            EditTool.ADJUST -> (!adjust.isDefault).also { adjust = Adjustments() }
+                            EditTool.DRAW -> strokes.isNotEmpty().also { if (it) { push(); strokes = emptyList() } }
+                            EditTool.TEXT -> texts.isNotEmpty().also { if (it) { push(); texts = emptyList(); selectedId = null } }
+                            EditTool.CROP -> (cropRatio != null || freeCrop != null).also { cropRatio = null; freeCrop = null }
+                            else -> false
+                        }
+                        if (done) Toast.makeText(ctx, R.string.hold_reset_done, Toast.LENGTH_SHORT).show()
+                    }
                     Column(
-                        Modifier.clickable {
+                        Modifier.combinedClickable(onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            resetTool()
+                        }) {
                             if (t == EditTool.DOCUMENT) { if (base != null) documentOpen = true }
                             else if (t == EditTool.COLLAGE) { if (base != null) collageOpen = true }
                             else if (t == EditTool.MAGIC) { if (base != null) magicOpen = true }

@@ -1,5 +1,9 @@
 package com.album.app.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.gestures.detectDragGestures
 import com.album.app.ui.theme.albumDarkScheme
 import android.content.Context
@@ -157,6 +161,11 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
             var exportProgress by remember { mutableStateOf<Int?>(null) }
             val latest by rememberUpdatedState(ed)
             val annotate = remember { AnnotateState() }
+            var confirmClear by remember { mutableStateOf<VTool?>(null) }   // texts / drawings have no undo: ask first
+            fun resetDone(to: VideoEdits) {
+                ed = to
+                Toast.makeText(ctx, R.string.hold_reset_done, Toast.LENGTH_SHORT).show()
+            }
 
             LaunchedEffect(Unit) {
                 val size = withContext(Dispatchers.IO) { VideoExport.videoSize(ctx, media.uri) }
@@ -389,19 +398,27 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                         Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        ToolTile(Icons.Outlined.AutoFixHigh, stringResource(R.string.ve_quickfix), quick) {
+                        ToolTile(Icons.Outlined.AutoFixHigh, stringResource(R.string.ve_quickfix), quick, onReset = {
+                            resetDone(ed.copy(adjust = ed.adjust.copy(brightness = 0f, contrast = 1f, saturation = 1f)))
+                        }) {
                             val to = if (quick) Adjustments() else QuickFix
                             ed = ed.copy(adjust = ed.adjust.copy(brightness = to.brightness, contrast = to.contrast, saturation = to.saturation))
                         }
-                        ToolTile(Icons.Outlined.CropRotate, stringResource(R.string.ve_crop), ed.rotation != 0 || ed.mirror || ed.ratio != null || ed.box != null) { openTool(VTool.Crop) }
-                        ToolTile(Icons.Outlined.Tune, stringResource(R.string.ve_adjust), ed.hasAdjust && !quick) { openTool(VTool.Adjust) }
-                        ToolTile(Icons.Outlined.PhotoFilter, stringResource(R.string.ve_filters), ed.filter != 0) { openTool(VTool.Filters) }
-                        ToolTile(Icons.Outlined.TextFields, stringResource(R.string.tool_text), ed.texts.isNotEmpty()) { openTool(VTool.Text) }
-                        ToolTile(Icons.Outlined.Brush, stringResource(R.string.tool_draw), ed.strokes.isNotEmpty()) { openTool(VTool.Draw) }
-                        ToolTile(Icons.Outlined.AutoAwesome, stringResource(R.string.ve_effects), ed.fadeIn || ed.fadeOut) { openTool(VTool.Effects) }
-                        ToolTile(Icons.Outlined.GraphicEq, stringResource(R.string.ve_audio), ed.mute || ed.volume != 1f || ed.denoise > 0) { openTool(VTool.Audio) }
-                        ToolTile(Icons.Outlined.Speed, stringResource(R.string.ve_speed), ed.speed != 1f) { openTool(VTool.Speed) }
+                        ToolTile(Icons.Outlined.CropRotate, stringResource(R.string.ve_crop), ed.rotation != 0 || ed.mirror || ed.ratio != null || ed.box != null, onReset = { resetDone(ed.copy(rotation = 0, mirror = false, ratio = null, box = null)) }) { openTool(VTool.Crop) }
+                        ToolTile(Icons.Outlined.Tune, stringResource(R.string.ve_adjust), ed.hasAdjust && ed.adjust != QuickFix, onReset = { resetDone(ed.copy(adjust = Adjustments())) }) { openTool(VTool.Adjust) }
+                        ToolTile(Icons.Outlined.PhotoFilter, stringResource(R.string.ve_filters), ed.filter != 0, onReset = { resetDone(ed.copy(filter = 0, filterStrength = 1f)) }) { openTool(VTool.Filters) }
+                        ToolTile(Icons.Outlined.TextFields, stringResource(R.string.tool_text), ed.texts.isNotEmpty(), onReset = { confirmClear = VTool.Text }) { openTool(VTool.Text) }
+                        ToolTile(Icons.Outlined.Brush, stringResource(R.string.tool_draw), ed.strokes.isNotEmpty(), onReset = { confirmClear = VTool.Draw }) { openTool(VTool.Draw) }
+                        ToolTile(Icons.Outlined.AutoAwesome, stringResource(R.string.ve_effects), ed.fadeIn || ed.fadeOut, onReset = { resetDone(ed.copy(fadeIn = false, fadeOut = false, fadeMs = 1000L)) }) { openTool(VTool.Effects) }
+                        ToolTile(Icons.Outlined.GraphicEq, stringResource(R.string.ve_audio), ed.mute || ed.volume != 1f || ed.denoise > 0, onReset = { resetDone(ed.copy(mute = false, volume = 1f, denoise = 0)) }) { openTool(VTool.Audio) }
+                        ToolTile(Icons.Outlined.Speed, stringResource(R.string.ve_speed), ed.speed != 1f, onReset = { resetDone(ed.copy(speed = 1f)) }) { openTool(VTool.Speed) }
                     }
+
+                    Text(
+                        stringResource(R.string.hold_reset_hint), Modifier.fillMaxWidth().padding(top = 6.dp),
+                        style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
 
                     // Other video editors installed on the phone.
                     val editors = remember(media.id) { queryVideoEditors(ctx, media) }
@@ -479,6 +496,21 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                 }
             }
 
+            confirmClear?.let { which ->
+                AlertDialog(
+                    onDismissRequest = { confirmClear = null },
+                    title = { Text(stringResource(if (which == VTool.Text) R.string.hold_clear_texts else R.string.hold_clear_drawing)) },
+                    confirmButton = {
+                        TextButton({
+                            resetDone(if (which == VTool.Text) ed.copy(texts = emptyList()) else ed.copy(strokes = emptyList()))
+                            annotate.selected = null
+                            confirmClear = null
+                        }) { Text(stringResource(R.string.ok)) }
+                    },
+                    dismissButton = { TextButton({ confirmClear = null }) { Text(stringResource(R.string.cancel)) } },
+                )
+            }
+
             exportProgress?.let { p ->
                 AlertDialog(
                     onDismissRequest = {},
@@ -493,12 +525,20 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
 
 // ------------------------------------------------------------------ pieces
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ToolTile(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
+private fun ToolTile(icon: ImageVector, label: String, active: Boolean, onReset: () -> Unit, onClick: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
     Column(
         Modifier.width(88.dp).height(84.dp).clip(RoundedCornerShape(20.dp))
             .background(if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer)
-            .clickable { onClick() }.padding(8.dp),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (active) onReset()
+                },
+            ).padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Icon(icon, null, Modifier.size(28.dp))

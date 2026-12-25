@@ -1,5 +1,15 @@
 package com.album.app.ui
 
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextAlign
 import android.graphics.Bitmap
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -46,6 +56,8 @@ fun AdjustPanel(value: Adjustments, onChange: (Adjustments) -> Unit) {
     val tool = Tools[chosen]
     val current = tool.get(value)
     val neutral = tool.get(Adjustments())
+    val ctx = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // shown as -100..100 around the untouched value
@@ -56,18 +68,49 @@ fun AdjustPanel(value: Adjustments, onChange: (Adjustments) -> Unit) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Item(R.string.adj_auto, Icons.Outlined.AutoFixHigh, false, false) { onChange(Auto) }
             Tools.forEachIndexed { i, t ->
-                Item(t.label, t.icon, i == chosen, t.get(value) != t.get(Adjustments())) { chosen = i }
+                Item(
+                    t.label, t.icon, i == chosen, t.get(value) != t.get(Adjustments()),
+                    // hold: this adjustment goes back to its original value
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        chosen = i
+                        if (t.get(value) != t.get(Adjustments())) {
+                            onChange(t.set(value, t.get(Adjustments())))
+                            Toast.makeText(ctx, R.string.hold_reset_done, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                ) { chosen = i }
             }
             Item(R.string.reset, Icons.Outlined.RestartAlt, false, false) { onChange(Adjustments()) }
         }
+        Text(
+            stringResource(R.string.hold_reset_hint), Modifier.fillMaxWidth().padding(top = 4.dp),
+            style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Item(label: Int, icon: ImageVector, selected: Boolean, changed: Boolean, onClick: () -> Unit) {
+private fun Item(
+    label: Int, icon: ImageVector, selected: Boolean, changed: Boolean,
+    onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
+) {
     Column(Modifier.width(72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         BadgedBox(badge = { if (changed) Badge() }) {
-            FilledTonalIconToggleButton(checked = selected, onCheckedChange = { onClick() }) { Icon(icon, stringResource(label)) }
+            // a plain box instead of an icon button, which has no long press
+            Box(
+                Modifier.size(40.dp).clip(CircleShape)
+                    .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer)
+                    .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    icon, stringResource(label),
+                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
         }
         Text(stringResource(label), maxLines = 1, style = MaterialTheme.typography.labelSmall)
     }
