@@ -9,7 +9,8 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # a newer push must not stop a build that is about to be published (only pull request builds are replaced)
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -87,6 +88,15 @@ jobs:
             echo "VERSION_NAME=${BASE:-1.0}.${{ github.run_number }}" >> "$GITHUB_ENV"
           fi
 
+      # every release gets its own tag: v1.9.123 (or the tag that was pushed)
+      - name: Compute release tag
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+          else
+            echo "TAG=v$VERSION_NAME" >> "$GITHUB_ENV"
+          fi
+
       # Quality checks never block producing the app.
       - name: Lint + unit tests
         continue-on-error: true
@@ -109,13 +119,16 @@ jobs:
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/release/*.apk "dist/Album-${VERSION_NAME}.apk"
-          # read by the in-app updater to know which version this release contains
-          # the change list travels with the build, so the update window can show it before installing
-          jq -n --arg c "$VERSION_CODE" --arg n "$VERSION_NAME" \
-            --rawfile en release-notes/en.txt --rawfile ar release-notes/ar.txt \
-            '{versionCode:($c|tonumber),versionName:$n,notes_en:$en,notes_ar:$ar}' > dist/update.json
-          cat dist/update.json
           ls -lh dist
+
+      # what is new compared with the previous release (release page + in-app update window)
+      - name: Write release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/release_notes.sh
+          echo "$TAG" > dist/tag.txt
+          cat dist/notes.md
 
       - name: Upload builds
         uses: actions/upload-artifact@v4
@@ -133,8 +146,11 @@ jobs:
           if-no-files-found: ignore
 
   publish:
-    # Runs after the build succeeds, on pushes only (never on pull requests).
-    if: github.event_name == 'push'
+    # Runs after the build succeeds, on main/master and version tags (never on pull requests).
+    # Every build becomes a new release. Nothing is ever deleted, so all older versions stay downloadable.
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'))
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -147,16 +163,15 @@ jobs:
           name: album-builds
           path: dist
 
-      - name: Publish tagged release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish this version
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-            --title "Album $GITHUB_REF_NAME" --generate-notes
-
-      - name: Publish rolling "latest" build
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: |
-          gh release delete latest --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
-          gh release create latest dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --prerelease --title "Latest build" \
-            --notes "Automatic build of commit ${GITHUB_SHA::7}. Download the APK below."
+          TAG=$(cat dist/tag.txt)
+          FILES=(dist/*.apk dist/update.json)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            # the same run was started again: refresh this version's files only
+            gh release upload "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file dist/notes.md
+          else
+            gh release create "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Album ${TAG#v}" --notes-file dist/notes.md --latest
+          fi
