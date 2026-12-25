@@ -74,7 +74,7 @@
     <string name="text_hint">اكتب النص</string>
     <string name="text_size">حجم النص</string>
     <string name="delete_text">حذف النص</string>
-    <string name="crop_original">حر</string>
+    <string name="crop_original">الأصلي</string>
     <string name="crop_1_1">1:1</string>
     <string name="crop_4_3">4:3</string>
     <string name="crop_3_4">3:4</string>
