@@ -1,8 +1,8 @@
 package com.album.app.ui
 
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Rect
 import android.graphics.RectF
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -12,9 +12,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -73,29 +80,54 @@ private fun place(cell: RectF, w: Float, h: Float, gap: Float, border: Float): R
     )
 }
 
-/** Draws the photos into their cells (centre cropped) on white; a cell without a photo is grey with a plus. */
-private fun drawCollage(c: AndroidCanvas, w: Float, h: Float, photos: List<Bitmap>, cells: List<RectF>, gap: Float, border: Float) {
+private class Shot(val bitmap: Bitmap, val frame: CellFrame = CellFrame())
+
+/** The part of [cell] that is left after its edges were trimmed. */
+private fun window(cell: RectF, f: CellFrame) = RectF(
+    cell.left + f.left * cell.width(), cell.top + f.top * cell.height(),
+    cell.left + f.right * cell.width(), cell.top + f.bottom * cell.height(),
+)
+
+/** Draws the photos into their cells on white; a cell without a photo is grey with a plus. */
+private fun drawCollage(c: AndroidCanvas, w: Float, h: Float, photos: List<Shot>, cells: List<RectF>, gap: Float, border: Float) {
     val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     c.drawRect(0f, 0f, w, h, Paint().apply { color = android.graphics.Color.WHITE })
     cells.forEachIndexed { i, cell ->
         val dst = place(cell, w, h, gap, border)
-        val b = photos.getOrNull(i)
-        if (b == null) {
+        val shot = photos.getOrNull(i)
+        if (shot == null) {
             c.drawRect(dst, Paint().apply { color = 0xFFBDBDBD.toInt() })
             val arm = minOf(dst.width(), dst.height()) * 0.12f
             val line = Paint().apply { color = android.graphics.Color.WHITE; strokeWidth = arm / 4 }
             c.drawLine(dst.centerX() - arm, dst.centerY(), dst.centerX() + arm, dst.centerY(), line)
             c.drawLine(dst.centerX(), dst.centerY() - arm, dst.centerX(), dst.centerY() + arm, line)
         } else {
-            val k = maxOf(dst.width() / b.width, dst.height() / b.height)
-            val sw = (dst.width() / k).toInt()
-            val sh = (dst.height() / k).toInt()
-            val x = (b.width - sw) / 2
-            val y = (b.height - sh) / 2
-            c.drawBitmap(b, Rect(x, y, x + sw, y + sh), dst, paint)
+            val b = shot.bitmap
+            val v = cellView(shot.frame, b.width, b.height, dst.width(), dst.height())
+            val m = Matrix().apply {
+                postTranslate(-v.x, -v.y)
+                postScale(v.scale, v.scale)
+                postTranslate(dst.left, dst.top)
+            }
+            c.save()
+            c.clipRect(window(dst, shot.frame))
+            c.drawBitmap(b, m, paint)
+            c.restore()
         }
     }
 }
+
+/** The eight handles of a frame: which edges each one moves, and where it is. */
+private fun handles(r: RectF): List<Pair<Int, Offset>> = listOf(
+    (GRIP_LEFT or GRIP_TOP) to Offset(r.left, r.top),
+    GRIP_TOP to Offset(r.centerX(), r.top),
+    (GRIP_RIGHT or GRIP_TOP) to Offset(r.right, r.top),
+    GRIP_RIGHT to Offset(r.right, r.centerY()),
+    (GRIP_RIGHT or GRIP_BOTTOM) to Offset(r.right, r.bottom),
+    GRIP_BOTTOM to Offset(r.centerX(), r.bottom),
+    (GRIP_LEFT or GRIP_BOTTOM) to Offset(r.left, r.bottom),
+    GRIP_LEFT to Offset(r.left, r.centerY()),
+)
 
 /** A small drawing of a shape, to choose it by eye. */
 @Composable
@@ -113,12 +145,13 @@ private fun TemplateIcon(cells: List<RectF>, selected: Boolean, onClick: () -> U
 fun CollageScreen(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var photos by remember { mutableStateOf(listOf(source)) }
+    var photos by remember { mutableStateOf(listOf(Shot(source))) }
     var layout by remember { mutableIntStateOf(0) }
     var shape by remember { mutableIntStateOf(0) }
     var gap by remember { mutableFloatStateOf(0.015f) }
     var border by remember { mutableFloatStateOf(0.015f) }
-    var picked by remember { mutableStateOf<Int?>(null) }        // first photo of a swap
+    var picked by remember { mutableStateOf<Int?>(null) }        // the photo with the control frame
+    var swapping by remember { mutableStateOf(false) }           // the next tapped photo changes places with it
     var loading by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { uris ->
@@ -126,16 +159,16 @@ fun CollageScreen(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Unit
         loading = true
         scope.launch {
             val added = uris.take(MAX_PHOTOS - photos.size).mapNotNull {
-                try { loadEditBitmap(ctx, it, 1600) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+                try { Shot(loadEditBitmap(ctx, it, 1600)) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
             }
             if (added.size < minOf(uris.size, MAX_PHOTOS - photos.size)) Toast.makeText(ctx, R.string.load_failed, Toast.LENGTH_SHORT).show()
             photos = (photos + added).take(MAX_PHOTOS)
-            picked = null; loading = false
+            picked = null; swapping = false; loading = false
         }
     }
     fun pick() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
 
-    BackHandler { onCancel() }
+    BackHandler { if (picked != null) { picked = null; swapping = false } else onCancel() }
 
     val cells = Templates[layout]
     val ratio = Shapes[shape].second
@@ -157,56 +190,154 @@ fun CollageScreen(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Unit
                 Button({ done() }, enabled = !loading && photos.size >= cells.size) { Text(stringResource(R.string.ok)) }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
+                val accent = MaterialTheme.colorScheme.primary
                 Canvas(
-                    Modifier.fillMaxSize().pointerInput(photos, cells, ratio) {
-                        fun cellAt(o: Offset): Int {
+                    // tap selects a photo; then: handles trim its edges, one finger moves it, two fingers zoom it
+                    Modifier.fillMaxSize().pointerInput(cells, ratio, gap, border) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
                             val w = minOf(size.width.toFloat(), size.height * ratio)
                             val h = w / ratio
-                            val x = (o.x - (size.width - w) / 2f) / w
-                            val y = (o.y - (size.height - h) / 2f) / h
-                            return cells.indexOfFirst { it.contains(x, y) }
-                        }
-                        // holding a photo takes it out of the grid
-                        detectTapGestures(onLongPress = { o ->
-                            val i = cellAt(o)
-                            if (i in photos.indices && photos.size > 1) {
-                                photos = photos.filterIndexed { n, _ -> n != i }
-                                picked = null
+                            val origin = Offset((size.width - w) / 2f, (size.height - h) / 2f)
+
+                            fun cellAt(o: Offset): Int {
+                                val p = o - origin
+                                return cells.indexOfFirst { it.contains(p.x / w, p.y / h) }
                             }
-                        }) { o ->
-                            val i = cellAt(o)
-                            if (i < 0) return@detectTapGestures
-                            if (i >= photos.size) {
-                                if (!loading) pick()
-                                return@detectTapGestures
+                            /** The handle of the selected photo under [o], as GRIP_ flags; 0 when none. */
+                            fun gripAt(o: Offset): Int {
+                                val i = picked ?: return 0
+                                val shot = photos.getOrNull(i) ?: return 0
+                                if (i >= cells.size) return 0
+                                val r = window(place(cells[i], w, h, gap, border), shot.frame)
+                                val p = o - origin
+                                val reach = 24.dp.toPx()
+                                return handles(r).filter { (p - it.second).getDistance() < reach }
+                                    .minByOrNull { (p - it.second).getDistance() }?.first ?: 0
                             }
+                            fun change(i: Int, edit: (Shot, RectF) -> CellFrame) {
+                                val shot = photos.getOrNull(i) ?: return
+                                val dst = place(cells[i], w, h, gap, border)
+                                photos = photos.toMutableList().also { it[i] = Shot(shot.bitmap, edit(shot, dst)) }
+                            }
+
+                            val grip = gripAt(down.position)
+                            val start = cellAt(down.position)
+                            var last = down.position
+                            var dragging = false
+                            var pinched = false
+                            do {
+                                val ev = awaitPointerEvent()
+                                if (ev.changes.count { it.pressed } >= 2) {
+                                    pinched = true
+                                    val i = picked ?: start.takeIf { it >= 0 && it < photos.size }
+                                    if (i != null && i < cells.size) {
+                                        picked = i
+                                        val c = ev.calculateCentroid()
+                                        val z = ev.calculateZoom()
+                                        val d = ev.calculatePan()
+                                        if (c.isSpecified) change(i) { shot, dst ->
+                                            moveInCell(
+                                                shot.frame, shot.bitmap.width, shot.bitmap.height, dst.width(), dst.height(),
+                                                z, c.x - d.x - origin.x - dst.left, c.y - d.y - origin.y - dst.top, d.x, d.y,
+                                            )
+                                        }
+                                    }
+                                    ev.changes.forEach { it.consume() }
+                                } else if (!pinched) {
+                                    val c = ev.changes.firstOrNull { it.id == down.id && it.pressed } ?: continue
+                                    if (!dragging && (c.position - down.position).getDistance() > viewConfiguration.touchSlop) dragging = true
+                                    if (dragging) {
+                                        val d = c.position - last
+                                        last = c.position
+                                        val i = picked
+                                        if (i != null && i < cells.size) {
+                                            if (grip != 0) change(i) { shot, dst -> trimCell(shot.frame, grip, d.x / dst.width(), d.y / dst.height()) }
+                                            else if (start == i) change(i) { shot, dst ->
+                                                moveInCell(
+                                                    shot.frame, shot.bitmap.width, shot.bitmap.height, dst.width(), dst.height(),
+                                                    1f, 0f, 0f, d.x, d.y,
+                                                )
+                                            }
+                                        }
+                                        c.consume()
+                                    }
+                                }
+                            } while (ev.changes.any { it.pressed })
+
+                            if (dragging || pinched || grip != 0) return@awaitEachGesture
+                            // a plain tap
                             val j = picked
-                            if (j == null) picked = i
-                            else {
-                                photos = photos.toMutableList().also { val t = it[i]; it[i] = it[j]; it[j] = t }
-                                picked = null
+                            when {
+                                start < 0 -> { picked = null; swapping = false }
+                                start >= photos.size -> if (!loading) pick()
+                                swapping && j != null && j != start -> {
+                                    photos = photos.toMutableList().also { val t = it[start]; it[start] = it[j]; it[j] = t }
+                                    picked = start; swapping = false
+                                }
+                                else -> { picked = if (j == start) null else start; swapping = false }
                             }
                         }
                     },
                 ) {
                     val w = minOf(size.width, size.height * ratio)
                     val h = w / ratio
+                    val left = (size.width - w) / 2f
+                    val top = (size.height - h) / 2f
                     drawIntoCanvas { cv ->
                         val nc = cv.nativeCanvas
                         nc.save()
-                        nc.translate((size.width - w) / 2f, (size.height - h) / 2f)
+                        nc.translate(left, top)
                         drawCollage(nc, w, h, photos, cells, gap, border)
                         nc.restore()
+                    }
+                    // the control frame: drawn on the screen only, never saved into the picture
+                    val i = picked
+                    val shot = i?.let { photos.getOrNull(it) }
+                    if (i != null && shot != null && i < cells.size) {
+                        val r = window(place(cells[i], w, h, gap, border), shot.frame)
+                        val at = Offset(left + r.left, top + r.top)
+                        val area = Size(r.width(), r.height())
+                        drawRect(Color.White, at, area, style = Stroke(4.dp.toPx()))
+                        drawRect(accent, at, area, style = Stroke(2.dp.toPx()))
+                        handles(r).forEach { (_, p) ->
+                            val centre = Offset(left + p.x, top + p.y)
+                            drawCircle(Color.White, 8.dp.toPx(), centre)
+                            drawCircle(accent, 6.dp.toPx(), centre)
+                        }
                     }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
+            val selected = picked?.takeIf { it < photos.size && it < cells.size }
             Text(
-                stringResource(if (photos.size < cells.size) R.string.collage_hint else if (picked == null) R.string.collage_swap else R.string.collage_swap_second),
+                stringResource(
+                    when {
+                        swapping && selected != null -> R.string.collage_swap_second
+                        selected != null -> R.string.collage_edit_hint
+                        photos.size < cells.size -> R.string.collage_hint
+                        else -> R.string.collage_swap
+                    },
+                ),
                 style = MaterialTheme.typography.bodySmall,
             )
+            if (selected != null) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(swapping, { swapping = !swapping }, { Text(stringResource(R.string.collage_swap_action)) })
+                    AssistChip(
+                        { photos = photos.toMutableList().also { it[selected] = Shot(it[selected].bitmap) } },
+                        { Text(stringResource(R.string.collage_reset)) },
+                    )
+                    AssistChip(
+                        { photos = photos.filterIndexed { n, _ -> n != selected }; picked = null; swapping = false },
+                        { Text(stringResource(R.string.collage_remove)) },
+                        enabled = photos.size > 1,
+                    )
+                    AssistChip({ picked = null; swapping = false }, { Text(stringResource(R.string.ok)) })
+                }
+            }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Templates.forEachIndexed { i, t -> TemplateIcon(t, layout == i) { layout = i; picked = null } }
+                Templates.forEachIndexed { i, t -> TemplateIcon(t, layout == i) { layout = i; picked = null; swapping = false } }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Shapes.forEachIndexed { i, s -> FilterChip(shape == i, { shape = i }, { Text(s.first) }) }
@@ -215,7 +346,7 @@ fun CollageScreen(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Unit
                 .forEach { (label, value, set) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("${stringResource(label)} ${(value * 1000).toInt()}", Modifier.width(120.dp), style = MaterialTheme.typography.labelLarge)
-                        Slider(value, set, Modifier.weight(1f), valueRange = 0f..0.06f)
+                        SizeSlider(value, set, 0f..0.06f, Modifier.weight(1f))
                     }
                 }
         }

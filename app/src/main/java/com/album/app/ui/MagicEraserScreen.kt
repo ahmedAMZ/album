@@ -8,17 +8,27 @@ import android.graphics.PorterDuffXfermode
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
@@ -96,8 +106,32 @@ private fun erase(source: Bitmap, strokes: List<EditStroke>, check: () -> Unit):
     return out
 }
 
+/**
+ * One step of a two finger pinch / drag on a w x h area whose content is scaled by [zoom] around the middle and then
+ * moved by [pan]. The point between the fingers stays under them. Returns the new zoom and pan.
+ */
+internal fun pinchView(zoom: Float, pan: Offset, z: Float, drag: Offset, centroid: Offset, w: Float, h: Float): Pair<Float, Offset> {
+    val newZoom = (zoom * z).coerceIn(1f, 8f)
+    val cc = if (centroid.isSpecified) centroid - Offset(w / 2f, h / 2f) else Offset.Zero
+    val maxX = (newZoom - 1f) * w / 2f
+    val maxY = (newZoom - 1f) * h / 2f
+    val next = cc + (pan - cc) * (newZoom / zoom) + drag
+    return newZoom to Offset(next.x.coerceIn(-maxX, maxX), next.y.coerceIn(-maxY, maxY))
+}
+
+/**
+ * [startZoom] and [startPan] are the view the editor had; [startPan] is measured in picture widths / heights (not pixels)
+ * because this screen shows the picture at a different size. [onView] hands the view back when the screen closes.
+ */
 @Composable
-fun MagicEraserScreen(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Unit) {
+fun MagicEraserScreen(
+    source: Bitmap,
+    startZoom: Float,
+    startPan: Offset,
+    onView: (Float, Offset) -> Unit,
+    onCancel: () -> Unit,
+    onDone: (Bitmap) -> Unit,
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var steps by remember { mutableStateOf(listOf(source)) }     // the last one is shown, the others are for undo
@@ -107,7 +141,19 @@ fun MagicEraserScreen(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> 
     val bmp = steps.last()
     val image = remember(bmp) { bmp.asImageBitmap() }
 
-    BackHandler { onCancel() }
+    var zoom by remember { mutableFloatStateOf(startZoom) }
+    var pan by remember { mutableStateOf(Offset.Zero) }     // pixels of the picture area
+    var area by remember { mutableStateOf(IntSize.Zero) }
+    var placed by remember { mutableStateOf(false) }        // startPan applied, once the size is known
+
+    fun picture() = fitRect(area.width.toFloat(), area.height.toFloat(), bmp.width, bmp.height)
+
+    fun leave(then: () -> Unit) {
+        if (placed) picture().let { onView(zoom, Offset(pan.x / it.width, pan.y / it.height)) }
+        then()
+    }
+
+    BackHandler { leave(onCancel) }
 
     fun remove() {
         val marked = strokes
@@ -125,30 +171,81 @@ fun MagicEraserScreen(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> 
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.statusBarsPadding().navigationBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onCancel) { Text(stringResource(R.string.cancel)) }
+                TextButton({ leave(onCancel) }) { Text(stringResource(R.string.cancel)) }
                 Spacer(Modifier.weight(1f))
                 TextButton(
                     { if (strokes.isNotEmpty()) strokes = strokes.dropLast(1) else steps = steps.dropLast(1) },
                     enabled = !busy && (strokes.isNotEmpty() || steps.size > 1),
                 ) { Text(stringResource(R.string.magic_undo)) }
-                Button({ onDone(bmp) }, enabled = !busy && steps.size > 1) { Text(stringResource(R.string.ok)) }
+                Button({ leave { onDone(bmp) } }, enabled = !busy && steps.size > 1) { Text(stringResource(R.string.ok)) }
             }
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Canvas(
-                    Modifier.fillMaxSize().pointerInput(bmp, busy) {
-                        if (busy) return@pointerInput
-                        fun norm(o: Offset): Offset {
-                            val f = fitRect(this.size.width.toFloat(), this.size.height.toFloat(), bmp.width, bmp.height)
-                            return Offset(((o.x - f.left) / f.width).coerceIn(0f, 1f), ((o.y - f.top) / f.height).coerceIn(0f, 1f))
+            // one finger paints; two fingers zoom and move the picture, also while painting
+            Box(
+                Modifier.weight(1f).fillMaxWidth().clipToBounds()
+                    .onSizeChanged {
+                        area = it
+                        if (!placed && it.width > 0 && it.height > 0) {
+                            val f = picture()
+                            val maxX = (zoom - 1f) * it.width / 2f
+                            val maxY = (zoom - 1f) * it.height / 2f
+                            pan = Offset(
+                                (startPan.x * f.width).coerceIn(-maxX, maxX),
+                                (startPan.y * f.height).coerceIn(-maxY, maxY),
+                            )
+                            placed = true
                         }
-                        detectDragGestures(
-                            onDragStart = { strokes = strokes + EditStroke(MARK, size, listOf(norm(it))) },
-                            onDrag = { p, _ ->
-                                p.consume()
-                                strokes.lastOrNull()?.let { strokes = strokes.dropLast(1) + it.copy(pts = it.pts + norm(p.position)) }
-                            },
-                        )
+                    }
+                    .pointerInput(bmp) {
+                        /** A touch on the screen as a point of the picture (0..1), undoing zoom and pan. */
+                        fun norm(o: Offset): Offset {
+                            val f = picture()
+                            val middle = Offset(this.size.width / 2f, this.size.height / 2f)
+                            val p = (o - middle - pan) / zoom + middle
+                            return Offset(((p.x - f.left) / f.width).coerceIn(0f, 1f), ((p.y - f.top) / f.height).coerceIn(0f, 1f))
+                        }
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            var painting = false
+                            var twoFingers = false
+                            var startedAt = 0L
+                            do {
+                                val ev = awaitPointerEvent()
+                                if (ev.changes.count { it.pressed } >= 2) {
+                                    // a stroke only just begun was the first finger of the pinch: take it back
+                                    if (painting && ev.changes.first().uptimeMillis - startedAt < 250) strokes = strokes.dropLast(1)
+                                    painting = false
+                                    twoFingers = true
+                                    val z = ev.calculateZoom()
+                                    val d = ev.calculatePan()
+                                    if (z != 1f || d != Offset.Zero) {
+                                        val (nz, np) = pinchView(
+                                            zoom, pan, z, d, ev.calculateCentroid(),
+                                            this.size.width.toFloat(), this.size.height.toFloat(),
+                                        )
+                                        zoom = nz
+                                        pan = np
+                                    }
+                                    ev.changes.forEach { it.consume() }
+                                } else if (!twoFingers && !busy) {
+                                    // after a pinch nothing is painted until every finger is up
+                                    val c = ev.changes.firstOrNull { it.id == down.id && it.pressed } ?: continue
+                                    if (painting) {
+                                        strokes.lastOrNull()?.let { strokes = strokes.dropLast(1) + it.copy(pts = it.pts + norm(c.position)) }
+                                        c.consume()
+                                    } else if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                        painting = true
+                                        startedAt = c.uptimeMillis
+                                        strokes = strokes + EditStroke(MARK, size, listOf(norm(down.position), norm(c.position)))
+                                        c.consume()
+                                    }
+                                }
+                            } while (ev.changes.any { it.pressed })
+                        }
                     },
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(
+                    Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y },
                 ) {
                     val fit = fitRect(this.size.width, this.size.height, bmp.width, bmp.height)
                     drawImage(
@@ -164,9 +261,23 @@ fun MagicEraserScreen(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> 
                     }
                 }
                 if (busy) CircularProgressIndicator()
+                // while zoomed: the zoom level, tap to go back to the whole picture
+                if (zoom > 1.02f) {
+                    Surface(
+                        onClick = { zoom = 1f; pan = Offset.Zero },
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.55f),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+                    ) {
+                        Text(
+                            "%.1f×".format(zoom), Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelLarge, color = Color.White,
+                        )
+                    }
+                }
             }
             Text(stringResource(R.string.magic_hint), style = MaterialTheme.typography.bodySmall)
-            Slider(size, { size = it }, valueRange = 0.015f..0.12f)
+            SizeSlider(size, { size = it }, 0.015f..0.12f, Modifier.fillMaxWidth())
             Button({ remove() }, Modifier.fillMaxWidth(), enabled = !busy && strokes.isNotEmpty()) {
                 Text(stringResource(R.string.magic_remove))
             }

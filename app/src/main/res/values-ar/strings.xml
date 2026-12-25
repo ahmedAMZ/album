@@ -465,6 +465,9 @@
         <item>محرر الصور: ممحاة سحرية لحذف العناصر غير المرغوبة.</item>
         <item>محرر الفيديو: كل ضبط محرر الصور، مع الكتابة والرسم على الفيديو.</item>
         <item>محرر الصور والفيديو: الضغط المطول على زر أي تعديل يلغيه ويرجع القيمة الأصلية.</item>
+        <item>الممحاة السحرية: تحافظ على التكبير، وبإصبعين تكبّر وتحرك الصورة أثناء التعديل.</item>
+        <item>سلايدر الحجم (الفرشاة والممحاة والنص وغيرها) أصبح متدرجاً من الصغير إلى الكبير مع نقطة توضح الحجم.</item>
+        <item>شبكة الصور: اضغط على أي صورة لتكبيرها وتحريكها وقص حوافها لوحدها.</item>
     </string-array>
     <string-array name="changes_1_8">
         <item>المستندات والتخصيص</item>
@@ -500,7 +503,7 @@
     <string name="tool_grid">شبكة</string>
     <string name="collage_pick">إضافة صور</string>
     <string name="collage_hint">اضغط على مربع فارغ لإضافة الصور</string>
-    <string name="collage_swap">اضغط على صورتين للتبديل، واضغط مطولاً لحذف صورة</string>
+    <string name="collage_swap">اضغط على صورة للتحكم فيها.</string>
     <string name="collage_swap_second">اضغط على الصورة الثانية</string>
     <string name="adj_exposure">التعريض</string>
     <string name="adj_warm">الدفء</string>
@@ -533,7 +536,7 @@
     <string name="lock_wait">حاول بعد %1$d ثانية</string>
     <string name="ve_free_crop">قص حر</string>
     <string name="tool_magic">ممحاة سحرية</string>
-    <string name="magic_hint">ظلّل العنصر الذي تريد حذفه</string>
+    <string name="magic_hint">ظلّل العنصر الذي تريد حذفه. استخدم إصبعين للتكبير والتحريك.</string>
     <string name="magic_remove">إزالة</string>
     <string name="magic_undo">تراجع</string>
     <string name="magic_failed">تعذرت الإزالة، جرّب مساحة أصغر</string>
@@ -545,4 +548,8 @@
     <string name="hold_reset_done">تمت إعادة الضبط</string>
     <string name="hold_clear_texts">حذف كل النصوص؟</string>
     <string name="hold_clear_drawing">حذف كل الرسم؟</string>
+    <string name="collage_edit_hint">اسحب المقابض لقص الحواف، وبإصبع حرّك الصورة، وبإصبعين كبّرها.</string>
+    <string name="collage_swap_action">تبديل</string>
+    <string name="collage_reset">إعادة ضبط</string>
+    <string name="collage_remove">حذف</string>
 </resources>

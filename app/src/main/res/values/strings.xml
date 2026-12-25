@@ -465,6 +465,9 @@
         <item>Photo editor: a magic eraser to remove unwanted things.</item>
         <item>Video editor: all the photo adjustments, plus text and drawing on the video.</item>
         <item>Photo and video editors: long-press an edit button to reset it to the original.</item>
+        <item>Magic eraser: keeps your zoom, and two fingers zoom and move the picture while you paint.</item>
+        <item>Size sliders (brush, eraser, text and more) now go from thin to thick, with a dot that shows the size.</item>
+        <item>Photo grid: tap a photo to zoom, move and trim it on its own.</item>
     </string-array>
     <string-array name="changes_1_8">
         <item>Documents and personalisation</item>
@@ -500,7 +503,7 @@
     <string name="tool_grid">Grid</string>
     <string name="collage_pick">Add photos</string>
     <string name="collage_hint">Tap an empty square to add photos</string>
-    <string name="collage_swap">Tap two photos to swap them, hold one to remove it</string>
+    <string name="collage_swap">Tap a photo to control it.</string>
     <string name="collage_swap_second">Tap the second photo</string>
     <string name="adj_exposure">Exposure</string>
     <string name="adj_warm">Warm</string>
@@ -533,7 +536,7 @@
     <string name="lock_wait">Try again in %1$d seconds</string>
     <string name="ve_free_crop">Free crop</string>
     <string name="tool_magic">Magic eraser</string>
-    <string name="magic_hint">Paint over what you want gone</string>
+    <string name="magic_hint">Paint over what you want gone. Use two fingers to zoom and move.</string>
     <string name="magic_remove">Remove</string>
     <string name="magic_undo">Undo</string>
     <string name="magic_failed">Could not remove it, try a smaller area</string>
@@ -545,4 +548,8 @@
     <string name="hold_reset_done">Reset to original</string>
     <string name="hold_clear_texts">Delete all texts?</string>
     <string name="hold_clear_drawing">Delete all drawings?</string>
+    <string name="collage_edit_hint">Drag the handles to trim the edges, one finger to move the photo, two fingers to zoom.</string>
+    <string name="collage_swap_action">Swap</string>
+    <string name="collage_reset">Reset</string>
+    <string name="collage_remove">Remove</string>
 </resources>

@@ -12,3 +12,6 @@ Video editor: a free crop box with any size you choose.
 Photo editor: a magic eraser to remove unwanted things.
 Video editor: all the photo adjustments, plus text and drawing on the video.
 Photo and video editors: long-press an edit button to reset it to the original.
+Magic eraser: keeps your zoom, and two fingers zoom and move the picture while you paint.
+Size sliders (brush, eraser, text and more) now go from thin to thick, with a dot that shows the size.
+Photo grid: tap a photo to zoom, move and trim it on its own.

@@ -65,6 +65,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.onSizeChanged
 import com.album.app.R
 import com.album.app.data.Media
 import com.album.app.util.saveJpeg
@@ -177,6 +178,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
     // two-finger zoom of the preview (the pen, eraser, text and crop keep working with one finger on the zoomed picture)
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
+    var stageSize by remember { mutableStateOf(IntSize.Zero) }      // the area the picture is shown in
     var eraserSize by remember { mutableFloatStateOf(0.04f) }       // radius as a fraction of the picture width
     var eraserPos by remember { mutableStateOf<Offset?>(null) }     // where the eraser circle is drawn (canvas pixels)
     var dialogFor by remember { mutableStateOf<Long?>(null) }   // -1 = new text, otherwise id being edited
@@ -275,8 +277,18 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
 
     if (magicOpen && current != null) {
         // drawings and texts stay on top as they are, only the photo itself is cleaned
+        val shownAt = fitRect(stageSize.width.toFloat(), stageSize.height.toFloat(), current.width, current.height)
+        val known = shownAt.width > 0f && shownAt.height > 0f
         MagicEraserScreen(
             source = current,
+            startZoom = zoom,
+            startPan = if (known) Offset(pan.x / shownAt.width, pan.y / shownAt.height) else Offset.Zero,
+            onView = { z, p ->
+                zoom = z
+                val maxX = (z - 1f) * stageSize.width / 2f
+                val maxY = (z - 1f) * stageSize.height / 2f
+                pan = Offset((p.x * shownAt.width).coerceIn(-maxX, maxX), (p.y * shownAt.height).coerceIn(-maxY, maxY))
+            },
             onCancel = { magicOpen = false },
             onDone = { cleaned -> push(); base = cleaned; magicOpen = false },
         )
@@ -315,7 +327,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
 
         // ---- canvas ----
         Box(
-            Modifier.weight(1f).fillMaxWidth().clipToBounds()
+            Modifier.weight(1f).fillMaxWidth().clipToBounds().onSizeChanged { stageSize = it }
                 // Pinch with two fingers to zoom, drag with two fingers to move around. This looks at the touches BEFORE the
                 // tools do: while two fingers are down they are used here (and hidden from the tools), one finger still edits.
                 .pointerInput(Unit) {
@@ -328,14 +340,9 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                                 val d = ev.calculatePan()
                                 val c = ev.calculateCentroid()
                                 if (z != 1f || d != Offset.Zero) {
-                                    val newZoom = (zoom * z).coerceIn(1f, 8f)
-                                    val ratio = newZoom / zoom
-                                    val cc = if (c.isSpecified) c - Offset(size.width / 2f, size.height / 2f) else Offset.Zero
-                                    val maxX = (newZoom - 1f) * size.width / 2f
-                                    val maxY = (newZoom - 1f) * size.height / 2f
-                                    val next = cc + (pan - cc) * ratio + d          // the point between the fingers stays put
-                                    pan = Offset(next.x.coerceIn(-maxX, maxX), next.y.coerceIn(-maxY, maxY))
-                                    zoom = newZoom
+                                    val (nz, np) = pinchView(zoom, pan, z, d, c, size.width.toFloat(), size.height.toFloat())
+                                    zoom = nz
+                                    pan = np          // the point between the fingers stays put
                                 }
                                 ev.changes.forEach { if (it.positionChanged()) it.consume() }
                             }
@@ -843,7 +850,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
 internal fun LabeledSlider(label: Int, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(label), Modifier.width(92.dp), style = MaterialTheme.typography.labelLarge)
-        Slider(value = value, onValueChange = onChange, valueRange = range, modifier = Modifier.weight(1f))
+        SizeSlider(value, onChange, range, Modifier.weight(1f))   // used only for sizes
     }
 }
 
