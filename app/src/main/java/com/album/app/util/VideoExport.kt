@@ -32,6 +32,9 @@ import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.DefaultAssetLoaderFactory
+import androidx.media3.transformer.DefaultDecoderFactory
+import androidx.media3.common.util.Clock
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
@@ -427,7 +430,7 @@ object VideoExport {
         return list
     }
 
-    /** How many times the export is tried, always at the original resolution (see [start]). */
+    /** Retry with alternate output codec/HDR path if the device rejects the first export setup. */
     const val ATTEMPTS = 3
 
     /** The video codec of the file and its bit rate (0 when unknown), so the copy can be saved with the same quality. */
@@ -547,7 +550,22 @@ object VideoExport {
                 VideoEncoderSettings.Builder().setBitrate((sourceRate * kept).toInt().coerceIn(1_000_000, 200_000_000)).build(),
             )
         }
+        // Some Android devices advertise a hardware decoder for a format/resolution but fail
+        // when MediaCodec is actually configured. The Transformer's default asset loader does
+        // not retry another decoder in that case, which surfaces as DECODER_INIT_FAILED.
+        // Enable decoder fallback so Media3 can try the next compatible decoder (including
+        // software decoders where available) before giving up.
+        val decoderFactory = DefaultDecoderFactory.Builder(ctx)
+            .setEnableDecoderFallback(true)
+            .build()
+        val assetLoaderFactory = DefaultAssetLoaderFactory(
+            ctx,
+            decoderFactory,
+            Clock.DEFAULT,
+            null,
+        )
         val transformer = Transformer.Builder(ctx)
+            .setAssetLoaderFactory(assetLoaderFactory)
             .setVideoMimeType(if (hevc) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264)
             .setEncoderFactory(encoder.build())
             .addListener(object : Transformer.Listener {
