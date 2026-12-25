@@ -414,11 +414,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                         ToolTile(Icons.Outlined.Speed, stringResource(R.string.ve_speed), ed.speed != 1f, onReset = { resetDone(ed.copy(speed = 1f)) }) { openTool(VTool.Speed) }
                     }
 
-                    Text(
-                        stringResource(R.string.hold_reset_hint), Modifier.fillMaxWidth().padding(top = 6.dp),
-                        style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    RequestTip("hold_reset")
 
                     // Other video editors installed on the phone.
                     val editors = remember(media.id) { queryVideoEditors(ctx, media) }

@@ -9,7 +9,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.style.TextAlign
 import android.graphics.Bitmap
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -83,11 +82,6 @@ fun AdjustPanel(value: Adjustments, onChange: (Adjustments) -> Unit) {
             }
             Item(R.string.reset, Icons.Outlined.RestartAlt, false, false) { onChange(Adjustments()) }
         }
-        Text(
-            stringResource(R.string.hold_reset_hint), Modifier.fillMaxWidth().padding(top = 4.dp),
-            style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

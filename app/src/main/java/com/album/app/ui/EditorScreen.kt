@@ -739,11 +739,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                 }
             }
             val editors = remember(media.id) { queryEditors(ctx, media) }
-            Text(
-                stringResource(R.string.hold_reset_hint), Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            RequestTip("hold_reset")
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 6.dp, start = 6.dp, end = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,

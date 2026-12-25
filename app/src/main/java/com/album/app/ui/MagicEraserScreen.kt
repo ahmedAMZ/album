@@ -168,6 +168,8 @@ fun MagicEraserScreen(
         }
     }
 
+    RequestTip("magic_eraser")
+
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.statusBarsPadding().navigationBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -276,7 +278,6 @@ fun MagicEraserScreen(
                     }
                 }
             }
-            Text(stringResource(R.string.magic_hint), style = MaterialTheme.typography.bodySmall)
             SizeSlider(size, { size = it }, 0.015f..0.12f, Modifier.fillMaxWidth())
             Button({ remove() }, Modifier.fillMaxWidth(), enabled = !busy && strokes.isNotEmpty()) {
                 Text(stringResource(R.string.magic_remove))

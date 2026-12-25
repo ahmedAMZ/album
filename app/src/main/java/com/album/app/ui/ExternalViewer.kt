@@ -86,6 +86,8 @@ fun ExternalViewer(vm: MainViewModel, uri: Uri, name: String, mime: String, isVi
             }
             else -> SingleFileViewer(uri, name, mime, isVideo, onClose)
         }
+        // "did you know" cards, also above the editors opened from here
+        TipHost(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 104.dp))
     }
 }
 

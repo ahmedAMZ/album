@@ -47,6 +47,9 @@ object Tips {
         Tip("grid_scroll", Icons.Outlined.UnfoldMore, R.string.tip_grid_title, R.string.tip_grid_body),
         Tip("sort", Icons.Outlined.Tune, R.string.tip_sort_title, R.string.tip_sort_body),
         Tip("trash", Icons.Outlined.DeleteSweep, R.string.tip_trash_title, R.string.tip_trash_body),
+        Tip("hold_reset", Icons.Outlined.RestartAlt, R.string.tip_hold_reset_title, R.string.tip_hold_reset_body),
+        Tip("magic_eraser", Icons.Outlined.AutoFixHigh, R.string.tip_magic_title, R.string.tip_magic_body),
+        Tip("grid_edit", Icons.Outlined.GridView, R.string.tip_collage_title, R.string.tip_collage_body),
     ).associateBy { it.id }
 
     private const val MIN_GAP_MS = 25_000L
@@ -81,6 +84,17 @@ object Tips {
     }
 
     fun dismiss() { current = null }
+}
+
+/** Asks for the card [id] shortly after this appears, and takes it away again when this goes. */
+@Composable
+internal fun RequestTip(id: String) {
+    val ctx = LocalContext.current
+    LaunchedEffect(id) {
+        delay(600)          // after the screen has opened
+        Tips.request(ctx, id, urgent = true)
+    }
+    DisposableEffect(id) { onDispose { if (Tips.current?.id == id) Tips.dismiss() } }
 }
 
 /** The single place where tip cards are drawn (above everything, over the bottom bar). */

@@ -181,6 +181,8 @@ fun CollageScreen(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Unit
         onDone(out)
     }
 
+    RequestTip("grid_edit")
+
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.statusBarsPadding().navigationBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -310,17 +312,12 @@ fun CollageScreen(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Unit
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             val selected = picked?.takeIf { it < photos.size && it < cells.size }
-            Text(
-                stringResource(
-                    when {
-                        swapping && selected != null -> R.string.collage_swap_second
-                        selected != null -> R.string.collage_edit_hint
-                        photos.size < cells.size -> R.string.collage_hint
-                        else -> R.string.collage_swap
-                    },
-                ),
-                style = MaterialTheme.typography.bodySmall,
-            )
+            // the explanation is a one time tip card; only the current step stays written here
+            if (swapping && selected != null) {
+                Text(stringResource(R.string.collage_swap_second), style = MaterialTheme.typography.bodySmall)
+            } else if (selected == null && photos.size < cells.size) {
+                Text(stringResource(R.string.collage_hint), style = MaterialTheme.typography.bodySmall)
+            }
             if (selected != null) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(swapping, { swapping = !swapping }, { Text(stringResource(R.string.collage_swap_action)) })

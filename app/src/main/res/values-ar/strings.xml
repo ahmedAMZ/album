@@ -503,7 +503,6 @@
     <string name="tool_grid">شبكة</string>
     <string name="collage_pick">إضافة صور</string>
     <string name="collage_hint">اضغط على مربع فارغ لإضافة الصور</string>
-    <string name="collage_swap">اضغط على صورة للتحكم فيها.</string>
     <string name="collage_swap_second">اضغط على الصورة الثانية</string>
     <string name="adj_exposure">التعريض</string>
     <string name="adj_warm">الدفء</string>
@@ -536,7 +535,6 @@
     <string name="lock_wait">حاول بعد %1$d ثانية</string>
     <string name="ve_free_crop">قص حر</string>
     <string name="tool_magic">ممحاة سحرية</string>
-    <string name="magic_hint">ظلّل العنصر الذي تريد حذفه. استخدم إصبعين للتكبير والتحريك.</string>
     <string name="magic_remove">إزالة</string>
     <string name="magic_undo">تراجع</string>
     <string name="magic_failed">تعذرت الإزالة، جرّب مساحة أصغر</string>
@@ -544,12 +542,16 @@
     <string name="collage_border">الإطار</string>
     <string name="ve_clear_drawing">مسح الرسم</string>
     <string name="ve_adjust_note">الظلال والإضاءة وHDR والحدة ولون البشرة والتظليل بتظهر بعد الحفظ على هذا الهاتف.</string>
-    <string name="hold_reset_hint">اضغط مطولاً على زر أي تعديل لإلغائه والرجوع للأصل</string>
     <string name="hold_reset_done">تمت إعادة الضبط</string>
     <string name="hold_clear_texts">حذف كل النصوص؟</string>
     <string name="hold_clear_drawing">حذف كل الرسم؟</string>
-    <string name="collage_edit_hint">اسحب المقابض لقص الحواف، وبإصبع حرّك الصورة، وبإصبعين كبّرها.</string>
     <string name="collage_swap_action">تبديل</string>
     <string name="collage_reset">إعادة ضبط</string>
     <string name="collage_remove">حذف</string>
+    <string name="tip_hold_reset_title">إعادة ضبط التعديل</string>
+    <string name="tip_hold_reset_body">• اضغط مطولاً على زر أي تعديل لإرجاعه للأصل</string>
+    <string name="tip_magic_title">الممحاة السحرية</string>
+    <string name="tip_magic_body">• ظلّل العنصر الذي تريد حذفه\n• استخدم إصبعين للتكبير وتحريك الصورة</string>
+    <string name="tip_collage_title">شبكة الصور</string>
+    <string name="tip_collage_body">• اضغط على صورة للتحكم فيها\n• اسحب المقابض لقص حوافها\n• إصبع للتحريك وإصبعان للتكبير\n• التبديل والحذف من الأزرار بالأسفل</string>
 </resources>
