@@ -14,6 +14,8 @@ import com.album.app.ui.FilterPreset
 import com.album.app.ui.colorMatrixFor
 import com.album.app.ui.drawAnnotations
 import com.album.app.ui.needsPixels
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.media3.common.C
@@ -24,12 +26,15 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Clock
+import androidx.media3.transformer.DefaultAssetLoaderFactory
+import androidx.media3.transformer.DefaultDecoderFactory
 import androidx.media3.effect.Crop
-import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbMatrix
 import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
@@ -37,6 +42,7 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.abs
@@ -424,14 +430,34 @@ object VideoExport {
         return list
     }
 
-    /** How many times the export is tried: as it is first, then at smaller sizes that every phone can encode. */
+    /** How many times the export is tried, always at the original resolution (see [start]). */
     const val ATTEMPTS = 3
 
-    /** An even size no longer than [limit] on its long side (video encoders dislike odd and very large sizes). */
-    private fun fit(w: Int, h: Int, limit: Int): Pair<Int, Int> {
-        val k = minOf(1f, limit.toFloat() / maxOf(w, h))
-        fun even(v: Int) = ((v * k).toInt() / 2 * 2).coerceAtLeast(16)
-        return even(w) to even(h)
+    /** The video codec of the file and its bit rate (0 when unknown), so the copy can be saved with the same quality. */
+    private fun sourceQuality(ctx: Context, uri: Uri): Pair<String?, Int> {
+        var mime: String? = null
+        var bitrate = 0
+        val x = MediaExtractor()
+        try {
+            x.setDataSource(ctx, uri, null)
+            for (i in 0 until x.trackCount) {
+                val f = x.getTrackFormat(i)
+                val m = f.getString(MediaFormat.KEY_MIME) ?: continue
+                if (m.startsWith("video/")) { mime = m; break }
+            }
+        } catch (_: Exception) {
+        } finally {
+            x.release()
+        }
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(ctx, uri)
+            bitrate = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0
+        } catch (_: Exception) {
+        } finally {
+            try { r.release() } catch (_: Exception) {}
+        }
+        return mime to bitrate
     }
 
     /**
@@ -469,12 +495,7 @@ object VideoExport {
         }
         // free crop, in the -1..1 coordinates of the effect (y points up)
         e.box?.let { (l, t, r, b) -> video.add(Crop(2 * l - 1, 2 * r - 1, 1 - 2 * b, 1 - 2 * t)) }
-        // after a failure: make the picture smaller, with even sides
-        var size = e.outputSize()
-        if (attempt > 0 && size.first > 0 && size.second > 0) {
-            size = fit(size.first, size.second, if (attempt == 1) 1920 else 1280)
-            video.add(Presentation.createForWidthAndHeight(size.first, size.second, Presentation.LAYOUT_SCALE_TO_FIT))
-        }
+        val size = e.outputSize()
         // 3) colours and filter, then the adjustments that work pixel by pixel
         val colour = VideoColor.glMatrix(e)
         if (colour != null) video.add(FadingRgbMatrix(colour, 0L, 0L, outUs))
@@ -514,8 +535,29 @@ object VideoExport {
             .setEffects(Effects(audio, video))
             .build()
 
+        // Same quality as the original: same resolution and frame rate, and the original's bit rate (less only in
+        // proportion to what was cropped away). HEVC for HEVC sources and for anything bigger than 1080p, H.264
+        // otherwise; the second attempt uses the other one, in case this phone's encoder refuses the first.
+        val (sourceMime, sourceRate) = sourceQuality(ctx, uri)
+        val preferHevc = sourceMime == MimeTypes.VIDEO_H265 || maxOf(size.first, size.second) > 1920
+        // The last attempt is the plain setup of the earlier versions, which worked: H.264 and the encoder's own settings.
+        val plain = attempt >= 2
+        val hevc = when (attempt) { 0 -> preferHevc; 1 -> !preferHevc; else -> false }
+        val encoder = DefaultEncoderFactory.Builder(ctx).setEnableFallback(true)
+        if (sourceRate > 0 && !plain) {
+            val kept = if (e.srcW > 0 && e.srcH > 0 && size.first > 0 && size.second > 0) {
+                (size.first.toFloat() * size.second / (e.srcW.toFloat() * e.srcH)).coerceIn(0.1f, 1f)
+            } else 1f
+            encoder.setRequestedVideoEncoderSettings(
+                VideoEncoderSettings.Builder().setBitrate((sourceRate * kept).toInt().coerceIn(1_000_000, 200_000_000)).build(),
+            )
+        }
+        // if the phone's preferred decoder cannot start (busy, or refuses this format), try its other decoders
+        val decoders = DefaultDecoderFactory.Builder(ctx).setEnableDecoderFallback(true).build()
         val transformer = Transformer.Builder(ctx)
-            .setVideoMimeType(MimeTypes.VIDEO_H264)
+            .setAssetLoaderFactory(DefaultAssetLoaderFactory(ctx, decoders, Clock.DEFAULT))
+            .setVideoMimeType(if (hevc) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264)
+            .setEncoderFactory(encoder.build())
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) { onDone(null) }
                 override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
@@ -526,10 +568,12 @@ object VideoExport {
                 }
             })
             .build()
-        // phone cameras often record HDR, which the overlays and the H.264 encoder cannot take: turn it into SDR
-        val composition = Composition.Builder(EditedMediaItemSequence.Builder(edited).build())
-            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-            .build()
+        // HDR is kept when the colours are left alone. Colour changes, texts and drawings work in SDR, so then (and after
+        // a failure) HDR is turned into SDR with OpenGL, which does not need any special support from the decoder.
+        val untouched = !e.hasAdjust && e.filter == 0 && e.texts.isEmpty() && e.strokes.isEmpty() && !e.fadeIn && !e.fadeOut
+        val hdr = if (attempt == 0 && hevc && untouched) Composition.HDR_MODE_KEEP_HDR
+            else Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL
+        val composition = Composition.Builder(EditedMediaItemSequence.Builder(edited).build()).setHdrMode(hdr).build()
         transformer.start(composition, out.absolutePath)
         return transformer
     }

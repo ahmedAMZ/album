@@ -237,6 +237,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
             fun requestClose() {
                 if (exportProgress != null) {
                     transformer[0]?.cancel(); transformer[0] = null; exportProgress = null
+                    exo.prepare()                   // the preview gets its decoder back
                 } else if (tool != null) cancelTool()
                 else onClose()
             }
@@ -247,9 +248,13 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                 exportProgress = 0
                 fun failed(reason: String) {
                     out.delete()
-                    if (attempt + 1 < VideoExport.ATTEMPTS) export(attempt + 1)     // try again, smaller
+                    if (attempt + 1 < VideoExport.ATTEMPTS) scope.launch {          // try again with other settings
+                        delay(700)                                                  // the codecs need a moment to be freed
+                        if (exportProgress != null) export(attempt + 1)             // unless cancelled meanwhile
+                    }
                     else {
                         exportProgress = null
+                        exo.prepare()
                         exportError = reason
                     }
                 }
@@ -265,6 +270,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                             }
                             out.delete()
                             exportProgress = null
+                            exo.prepare()
                             if (saved.getOrDefault(false)) {
                                 Toast.makeText(ctx, R.string.ve_saved, Toast.LENGTH_SHORT).show()
                                 onSaved()
@@ -278,8 +284,14 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                 }
             }
             fun save() {
+                // the preview lets go of its video decoder: many phones cannot run it and the export at the same time
                 exo.pause()
-                export(0)
+                exo.stop()
+                exportProgress = 0
+                scope.launch {
+                    delay(300)
+                    if (exportProgress != null) export(0)
+                }
             }
             // what went wrong, so that it can be read (or screenshotted) instead of only "failed"
             exportError?.let { reason ->
