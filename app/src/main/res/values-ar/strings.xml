@@ -560,7 +560,7 @@
     <string name="tip_collage_title">شبكة الصور</string>
     <string name="tip_collage_body">• اضغط على صورة للتحكم فيها\n• اسحب المقابض لقص حوافها\n• إصبع للتحريك وإصبعان للتكبير\n• التبديل والحذف من الأزرار بالأسفل</string>
     <string name="ve_enhanced_cut">Cut</string>
-    <string name="cut_kept">المحفوظ %1$s من %2$s</string>
+    <string name="cut_kept">المدة بعد القص: %1$s (الأصلي %2$s)</string>
     <string name="cut_split">تقسيم</string>
     <string name="cut_remove">حذف</string>
     <string name="cut_restore">استرجاع</string>

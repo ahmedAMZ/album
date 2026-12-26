@@ -238,7 +238,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
             if (cutting) {
                 EnhancedCutScreen(
                     exo, media.uri, dur, if (ed.srcW > 0 && ed.srcH > 0) ed.srcW.toFloat() / ed.srcH else 16f / 9f,
-                    ed.parts ?: listOf(ed.startMs..minOf(ed.endMs, dur)),
+                    ed.parts ?: listOf(ed.startMs..minOf(ed.endMs, dur)), ed.speed,
                     onCancel = { cutting = false },
                     onDone = { list ->
                         ed = ed.copy(startMs = list.first().first, endMs = list.last().last, parts = list.takeIf { it.size > 1 })

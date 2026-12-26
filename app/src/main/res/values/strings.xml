@@ -560,7 +560,7 @@
     <string name="tip_collage_title">Photo grid</string>
     <string name="tip_collage_body">• Tap a photo to control it\n• Drag the handles to trim its edges\n• One finger moves it, two fingers zoom\n• Swap and Remove are below</string>
     <string name="ve_enhanced_cut">Cut</string>
-    <string name="cut_kept">Kept %1$s of %2$s</string>
+    <string name="cut_kept">Length after cutting: %1$s (original %2$s)</string>
     <string name="cut_split">Split</string>
     <string name="cut_remove">Remove</string>
     <string name="cut_restore">Restore</string>

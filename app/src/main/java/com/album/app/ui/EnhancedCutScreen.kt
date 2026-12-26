@@ -1,5 +1,6 @@
 package com.album.app.ui
 
+import androidx.media3.common.Player
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.window.DialogWindowProvider
@@ -94,7 +95,7 @@ private fun Context.activity(): Activity? = when (this) {
 
 @Composable
 fun EnhancedCutScreen(
-    exo: ExoPlayer, uri: android.net.Uri, dur: Long, aspect: Float, parts: List<LongRange>,
+    exo: ExoPlayer, uri: android.net.Uri, dur: Long, aspect: Float, parts: List<LongRange>, speed: Float,
     onCancel: () -> Unit, onDone: (List<LongRange>) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -125,11 +126,19 @@ fun EnhancedCutScreen(
     fun seek(ms: Long) { pos = ms.coerceIn(0, dur); exo.seekTo(pos) }
     fun snapshot() { history = (history + listOf(segs)).takeLast(30) }
     val here = segs.indexOfLast { pos >= it.start }.coerceAtLeast(0)
+    fun togglePlay() {
+        if (exo.playWhenReady && exo.playbackState != Player.STATE_ENDED) { exo.pause(); return }
+        if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
+        // with nothing left to play from here (a removed tail, or the very end) start again from the first kept piece
+        val ahead = segs.any { it.keep && it.end - 150 > pos }
+        if (!ahead || exo.playbackState == Player.STATE_ENDED) segs.firstOrNull { it.keep }?.let { seek(it.start) }
+        exo.play()
+    }
 
     // playing shows the result: removed pieces are jumped over
     LaunchedEffect(exo) {
         while (true) {
-            playing = exo.isPlaying
+            playing = exo.playWhenReady && exo.playbackState != Player.STATE_ENDED
             if (playing) {
                 pos = exo.currentPosition
                 val s = segs.lastOrNull { pos >= it.start }
@@ -145,8 +154,8 @@ fun EnhancedCutScreen(
 
     Dialog(onCancel, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
-        SideEffect {
-            val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        LaunchedEffect(view) {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
             window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -167,7 +176,7 @@ fun EnhancedCutScreen(
                         Spacer(Modifier.weight(1f))
                         Surface(shape = RoundedCornerShape(50), color = Color(0xFF26292B)) {
                             Text(
-                                stringResource(R.string.cut_kept, time(kept(segs).sumOf { it.last - it.first }), time(dur)),
+                                stringResource(R.string.cut_kept, time((kept(segs).sumOf { it.last - it.first } / speed).toLong()), time(dur)),
                                 Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge,
                             )
                         }
@@ -187,11 +196,14 @@ fun EnhancedCutScreen(
                         Modifier.fillMaxWidth().background(Color(0xFF1B1E20), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        FilledIconButton({ if (exo.isPlaying) exo.pause() else { if (pos >= dur - 100) seek(0); exo.play() } }) {
+                        FilledIconButton({ togglePlay() }, enabled = segs.any { it.keep }) {
                             Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, null)
                         }
                         TextButton({ exo.pause(); seek(pos - 100) }) { Text("−0.1") }
-                        Text(time(pos))
+                        // where we are in the finished video, and how long it will be
+                        val total = segs.filter { it.keep }.sumOf { it.end - it.start }
+                        val done = segs.filter { it.keep }.sumOf { (pos - it.start).coerceIn(0, it.end - it.start) }
+                        Text("${time((done / speed).toLong())} / ${time((total / speed).toLong())}", style = MaterialTheme.typography.titleSmall)
                         TextButton({ exo.pause(); seek(pos + 100) }) { Text("+0.1") }
                         Spacer(Modifier.weight(1f))
                         val s = segs[here]
