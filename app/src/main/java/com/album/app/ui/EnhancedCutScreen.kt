@@ -1,5 +1,18 @@
 package com.album.app.ui
 
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import android.view.WindowManager
+import android.os.Build
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -131,13 +144,34 @@ fun EnhancedCutScreen(
     }
 
     Dialog(onCancel, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val view = LocalView.current
+        SideEffect {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+            if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            WindowInsetsControllerCompat(window, view.rootView).apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        val accent = MaterialTheme.colorScheme.primary
+        val onAccent = MaterialTheme.colorScheme.onPrimary
         // time runs from left to right in every language
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
-                Column(Modifier.safeDrawingPadding().padding(horizontal = 12.dp)) {
+                Column(Modifier.displayCutoutPadding().padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onCancel) { Icon(Icons.Outlined.Close, stringResource(R.string.cancel)) }
-                        Text(stringResource(R.string.cut_kept, time(kept(segs).sumOf { it.last - it.first }), time(dur)), Modifier.weight(1f))
+                        Spacer(Modifier.weight(1f))
+                        Surface(shape = RoundedCornerShape(50), color = Color(0xFF26292B)) {
+                            Text(
+                                stringResource(R.string.cut_kept, time(kept(segs).sumOf { it.last - it.first }), time(dur)),
+                                Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
                         IconButton({ segs = history.last(); history = history.dropLast(1) }, enabled = history.isNotEmpty()) {
                             Icon(Icons.Outlined.Undo, stringResource(R.string.magic_undo))
                         }
@@ -146,11 +180,14 @@ fun EnhancedCutScreen(
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         AndroidView(
                             factory = { c -> TextureView(c).also { exo.setVideoTextureView(it) } },
-                            modifier = Modifier.aspectRatio(aspect),
+                            modifier = Modifier.aspectRatio(aspect).clip(RoundedCornerShape(12.dp)),
                         )
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        IconButton({ if (exo.isPlaying) exo.pause() else { if (pos >= dur - 100) seek(0); exo.play() } }) {
+                    Row(
+                        Modifier.fillMaxWidth().background(Color(0xFF1B1E20), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        FilledIconButton({ if (exo.isPlaying) exo.pause() else { if (pos >= dur - 100) seek(0); exo.play() } }) {
                             Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, null)
                         }
                         TextButton({ exo.pause(); seek(pos - 100) }) { Text("−0.1") }
@@ -170,14 +207,17 @@ fun EnhancedCutScreen(
                         IconButton({ setZoom(zoom * 2) }, enabled = zoom < maxZoom) { Icon(Icons.Outlined.ZoomIn, null) }
                     }
                     Canvas(
-                        Modifier.fillMaxWidth().height(80.dp).pointerInput(dur) {
+                        Modifier.fillMaxWidth().height(92.dp).pointerInput(dur) {
                             awaitEachGesture {
                                 val down = awaitFirstDown()
                                 val w = size.width.toFloat()
                                 fun at(x: Float) = (viewStart + x / w * span()).roundToInt().toLong().coerceIn(0, dur)
                                 // what the finger is on: a cut to move, the ruler to scrub, or the strip to scroll
-                                var cut = (1 until segs.size).minByOrNull { abs(segs[it].start - at(down.position.x)) } ?: -1
-                                if (cut > 0 && abs((segs[cut].start - viewStart) / span() * w - down.position.x) > 24.dp.toPx()) cut = -1
+                                // boundaries 0..size: the first and last are the ends of the video
+                                fun edge(i: Int) = if (i < segs.size) segs[i].start else dur
+                                var cut = (0..segs.size).minByOrNull { abs((edge(it) - viewStart) / span() * w - down.position.x) } ?: -1
+                                if (abs((edge(cut) - viewStart) / span() * w - down.position.x) > 24.dp.toPx()) cut = -1
+                                if (cut == 0 && !segs.first().keep || cut == segs.size && !segs.last().keep) cut = -1
                                 val scrub = down.position.y < 24.dp.toPx() || zoom <= 1f
                                 var moved = 0f
                                 var pinched = false
@@ -195,8 +235,20 @@ fun EnhancedCutScreen(
                                         moved += abs(dx)
                                         if (moved > viewConfiguration.touchSlop) {
                                             exo.pause()
-                                            if (cut > 0) {
+                                            if (cut >= 0) {
                                                 if (first) snapshot()
+                                                // pulling an end of the video inwards makes a removed piece there
+                                                if (cut == 0) {
+                                                    val head = segs.first()
+                                                    if (head.end - head.start < 2 * MIN_PART) continue
+                                                    segs = listOf(Seg(0, MIN_PART, false), head.copy(start = MIN_PART)) + segs.drop(1)
+                                                    cut = 1
+                                                } else if (cut == segs.size) {
+                                                    val tail = segs.last()
+                                                    if (tail.end - tail.start < 2 * MIN_PART) continue
+                                                    segs = segs.dropLast(1) + tail.copy(end = dur - MIN_PART) + Seg(dur - MIN_PART, dur, false)
+                                                    cut = segs.lastIndex
+                                                }
                                                 val t = at(c.position.x).coerceIn(segs[cut - 1].start + MIN_PART, segs[cut].end - MIN_PART)
                                                 segs = segs.toMutableList().also {
                                                     it[cut - 1] = it[cut - 1].copy(end = t); it[cut] = it[cut].copy(start = t)
@@ -214,26 +266,40 @@ fun EnhancedCutScreen(
                     ) {
                         val top = 24.dp.toPx()
                         val h = size.height - top
+                        val round = CornerRadius(14.dp.toPx())
+                        val strip = Path().apply { addRoundRect(RoundRect(0f, top, size.width, size.height, round)) }
                         fun x(ms: Long) = (ms - viewStart) / span() * size.width
                         clipRect {
-                            // thumbnails: each square of the strip shows the nearest frame of its moment
-                            val cell = h * 1.4f
-                            var cx = 0f
-                            while (cx < size.width) {
-                                val t = viewStart + (cx + cell / 2) / size.width * span()
-                                frames.getOrNull((t / dur * frames.size).toInt().coerceIn(0, maxOf(0, frames.size - 1)))?.let {
-                                    drawImage(it.asImageBitmap(), dstOffset = IntOffset(cx.roundToInt(), top.roundToInt()), dstSize = IntSize(cell.roundToInt(), h.roundToInt()))
+                            clipPath(strip) {
+                                drawRect(Color(0xFF26292B), Offset(0f, top), Size(size.width, h))
+                                val cell = h * 1.2f
+                                var cx = 0f
+                                while (cx < size.width) {
+                                    val t = viewStart + (cx + cell / 2) / size.width * span()
+                                    frames.getOrNull((t / dur * frames.size).toInt().coerceIn(0, maxOf(0, frames.size - 1)))?.let {
+                                        // cut the middle out of the frame instead of squeezing it
+                                        val cw = minOf(it.width, (it.height * cell / h).toInt()).coerceAtLeast(1)
+                                        drawImage(
+                                            it.asImageBitmap(), srcOffset = IntOffset((it.width - cw) / 2, 0), srcSize = IntSize(cw, it.height),
+                                            dstOffset = IntOffset(cx.roundToInt(), top.roundToInt()), dstSize = IntSize(cell.roundToInt(), h.roundToInt()),
+                                        )
+                                    }
+                                    cx += cell
                                 }
-                                cx += cell
+                                segs.filter { !it.keep }.forEach { drawRect(Color(0xCC000000), Offset(x(it.start), top), Size(x(it.end) - x(it.start), h)) }
                             }
+                            val hw = 14.dp.toPx()
                             segs.forEachIndexed { i, s ->
+                                if (!s.keep) return@forEachIndexed
                                 val l = x(s.start)
-                                val width = x(s.end) - l
-                                if (!s.keep) drawRect(Color(0xCC5A0000), Offset(l, top), Size(width, h))
-                                if (i == here) drawRect(Color.White, Offset(l, top), Size(width, h), style = Stroke(3.dp.toPx()))
-                                if (i > 0) {
-                                    drawRect(Color.White, Offset(l - 2.dp.toPx(), top), Size(4.dp.toPx(), h))
-                                    drawCircle(Color.White, 8.dp.toPx(), Offset(l, top + h / 2))
+                                val r = x(s.end)
+                                val color = if (i == here) Color.White else accent
+                                val grip = if (i == here) Color.Black else onAccent
+                                drawRoundRect(color, Offset(l, top), Size(r - l, h), round, style = Stroke(3.dp.toPx()))
+                                val side = minOf(hw, (r - l) / 2)
+                                for (at in listOf(l, r - side)) {
+                                    drawRoundRect(color, Offset(at, top), Size(side, h), CornerRadius(6.dp.toPx()))
+                                    drawRoundRect(grip, Offset(at + side / 2 - 1.5.dp.toPx(), top + h * 0.3f), Size(3.dp.toPx(), h * 0.4f), CornerRadius(2.dp.toPx()))
                                 }
                             }
                             drawIntoCanvas { cv ->
@@ -243,7 +309,8 @@ fun EnhancedCutScreen(
                                     cv.nativeCanvas.drawText(time(t), size.width * n / 5 + 2, 12.dp.toPx(), paint)
                                 }
                             }
-                            drawRect(Color.Yellow, Offset(x(pos) - 1.5.dp.toPx(), 14.dp.toPx()), Size(3.dp.toPx(), size.height))
+                            drawRect(Color.White, Offset(x(pos) - 1.5.dp.toPx(), top - 6.dp.toPx()), Size(3.dp.toPx(), h + 6.dp.toPx()))
+                            drawCircle(Color.White, 6.dp.toPx(), Offset(x(pos), top - 6.dp.toPx()))
                         }
                     }
                 }
