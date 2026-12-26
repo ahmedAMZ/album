@@ -473,6 +473,8 @@
         <item>Video editor: a Cut screen in landscape with timeline zoom and several cuts in one video, joined with a smooth dissolve.</item>
         <item>Viewer: deleting now always moves on to the next picture or video.</item>
         <item>Open with: the same viewer as in the app, and going back returns to the app the file came from.</item>
+        <item>Photo editor: emoji stickers.</item>
+        <item>Video editor: the video behind the editor no longer keeps playing.</item>
     </string-array>
     <string-array name="changes_1_8">
         <item>Documents and personalisation</item>
@@ -564,4 +566,12 @@
     <string name="cut_split">Split</string>
     <string name="cut_remove">Remove</string>
     <string name="cut_restore">Restore</string>
+    <string name="tool_sticker">Stickers</string>
+    <string name="st_faces">Faces</string>
+    <string name="st_hearts">Hearts and hands</string>
+    <string name="st_party">Celebration</string>
+    <string name="st_animals">Animals and nature</string>
+    <string name="st_things">Things</string>
+    <string name="st_size">Size</string>
+    <string name="st_delete">Delete sticker</string>
 </resources>

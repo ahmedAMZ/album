@@ -565,7 +565,8 @@ internal fun ViewerPage(
             LaunchedEffect(active) {
                 if (active) { delay(VIEWER_ANIM_MS + 60L); ready = true } else ready = false
             }
-            if (ready) VideoPlayerScreen(m, chrome, onControls, onSwipeUp, paused) { onDismiss(0f) }
+            // with an editor on top there is no player here at all: it cannot sound, and its decoder is free
+            if (ready && !paused) VideoPlayerScreen(m, chrome, onControls, onSwipeUp, paused) { onDismiss(0f) }
         } else {
             // Work out (once per picture, then remembered) whether it must be shown mirrored, in the background while the
             // open animation runs, so the big decode that follows is just a decode and does not hitch the screen.

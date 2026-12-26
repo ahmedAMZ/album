@@ -473,6 +473,8 @@
         <item>محرر الفيديو: شاشة Cut بالوضع الأفقي مع تكبير شريط التقديم وقص أكثر من جزء مع دمج ناعم بين المشاهد.</item>
         <item>التصفح: الانتقال للصورة أو الفيديو التالي بعد الحذف بشكل ثابت.</item>
         <item>فتح باستخدام: نفس شاشة العرض داخل التطبيق، والرجوع يعيدك للتطبيق الذي جاء منه الملف.</item>
+        <item>محرر الصور: ملصقات وإيموجي.</item>
+        <item>محرر الفيديو: إيقاف الفيديو الذي كان يعمل في الخلفية أثناء التعديل.</item>
     </string-array>
     <string-array name="changes_1_8">
         <item>المستندات والتخصيص</item>
@@ -564,4 +566,12 @@
     <string name="cut_split">تقسيم</string>
     <string name="cut_remove">حذف</string>
     <string name="cut_restore">استرجاع</string>
+    <string name="tool_sticker">ملصقات</string>
+    <string name="st_faces">وجوه</string>
+    <string name="st_hearts">قلوب وأيدٍ</string>
+    <string name="st_party">احتفال</string>
+    <string name="st_animals">حيوانات وطبيعة</string>
+    <string name="st_things">أشياء</string>
+    <string name="st_size">الحجم</string>
+    <string name="st_delete">حذف الملصق</string>
 </resources>

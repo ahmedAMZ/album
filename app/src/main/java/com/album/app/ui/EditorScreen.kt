@@ -81,6 +81,7 @@ private enum class EditTool(val label: Int, val icon: ImageVector) {
     MAGIC(R.string.tool_magic, Icons.Outlined.AutoFixNormal),
     DRAW(R.string.tool_draw, Icons.Outlined.Brush),
     TEXT(R.string.tool_text, Icons.Outlined.TextFields),
+    STICKER(R.string.tool_sticker, Icons.Outlined.EmojiEmotions),
     ERASER(R.string.tool_eraser, EraserIcon),
     CROP(R.string.tool_crop, Icons.Outlined.Crop),
     DOCUMENT(R.string.tool_document, Icons.Outlined.DocumentScanner),
@@ -174,6 +175,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
     var textColor by remember { mutableStateOf(Color.White) }
     var textSize by remember { mutableFloatStateOf(0.07f) }
     var selectedId by remember { mutableStateOf<Long?>(null) }
+    var stickerSize by remember { mutableFloatStateOf(0.18f) }
 
     // two-finger zoom of the preview (the pen, eraser, text and crop keep working with one finger on the zoomed picture)
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -411,7 +413,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                                     val f = fitRect(size.width.toFloat(), size.height.toFloat(), bmp.width, bmp.height)
                                     eraseAtPx(o.x - f.left, o.y - f.top, f.width, f.height, BooleanArray(1))
                                 })
-                                EditTool.TEXT -> detectTapGestures(onTap = { o ->
+                                EditTool.TEXT, EditTool.STICKER -> detectTapGestures(onTap = { o ->
                                     selectedId = hitText(o)
                                     selectedId?.let { id -> texts.firstOrNull { it.id == id }?.let { textColor = Color(it.color); textSize = it.size } }
                                 })
@@ -473,7 +475,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                                         onDragCancel = { eraserPos = null },
                                     )
                                 }
-                                EditTool.TEXT -> detectDragGestures(
+                                EditTool.TEXT, EditTool.STICKER -> detectDragGestures(
                                     onDragStart = { o ->
                                         val f = f0()
                                         val px = o.x - f.left
@@ -530,7 +532,7 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                         nc.translate(fit.left, fit.top)
                         nc.clipRect(0f, 0f, fit.width, fit.height)
                         val all = if (live.isEmpty()) strokes else strokes + EditStroke(penColor.toArgb(), penSize, live, mosaicMode)
-                        drawAnnotations(nc, fit.width, fit.height, all, texts, if (tool == EditTool.TEXT) selectedId else null,
+                        drawAnnotations(nc, fit.width, fit.height, all, texts, if (tool == EditTool.TEXT || tool == EditTool.STICKER) selectedId else null,
                             if (all.any { it.mosaic }) pixels.value else null, colorMatrix)
                         nc.restore()
                     }
@@ -684,6 +686,25 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                             selectedId?.let { id -> texts = texts.map { if (it.id == id) it.copy(size = v) else it } }
                         }
                     }
+                    EditTool.STICKER -> {
+                        val chosen = texts.firstOrNull { it.id == selectedId && it.sticker }
+                        StickerPanel(
+                            chosen, chosen?.size ?: stickerSize,
+                            onAdd = { emoji ->
+                                push()
+                                // a little aside each time, so that a new one does not hide the one before
+                                val shift = (texts.count { it.sticker } % 5) * 0.06f
+                                val item = EditText(System.nanoTime(), emoji, 0.4f + shift, 0.4f + shift, stickerSize, 0xFFFFFFFF.toInt(), sticker = true)
+                                texts = texts + item
+                                selectedId = item.id
+                            },
+                            onSize = { v ->
+                                stickerSize = v
+                                chosen?.let { c -> texts = texts.map { if (it.id == c.id) it.copy(size = v) else it } }
+                            },
+                            onDelete = { chosen?.let { c -> push(); texts = texts.filter { it.id != c.id }; selectedId = null } },
+                        )
+                    }
                     EditTool.ERASER -> {}     // lives inside the Draw tool
                     EditTool.DOCUMENT, EditTool.COLLAGE, EditTool.MAGIC -> {}   // open their own screens
                     EditTool.CROP -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -751,7 +772,8 @@ private fun EditorContent(media: Media, onClose: () -> Unit, onSaved: () -> Unit
                             EditTool.FILTER -> (preset != FilterPreset.NONE).also { preset = FilterPreset.NONE }
                             EditTool.ADJUST -> (!adjust.isDefault).also { adjust = Adjustments() }
                             EditTool.DRAW -> strokes.isNotEmpty().also { if (it) { push(); strokes = emptyList() } }
-                            EditTool.TEXT -> texts.isNotEmpty().also { if (it) { push(); texts = emptyList(); selectedId = null } }
+                            EditTool.TEXT -> texts.any { !it.sticker }.also { if (it) { push(); texts = texts.filter { t -> t.sticker }; selectedId = null } }
+                            EditTool.STICKER -> texts.any { it.sticker }.also { if (it) { push(); texts = texts.filterNot { t -> t.sticker }; selectedId = null } }
                             EditTool.CROP -> (cropRatio != null || freeCrop != null).also { cropRatio = null; freeCrop = null }
                             else -> false
                         }

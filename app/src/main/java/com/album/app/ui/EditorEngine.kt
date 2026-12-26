@@ -25,7 +25,7 @@ import android.graphics.Path as AndroidPath
 data class EditStroke(val color: Int, val width: Float, val pts: List<Offset>, val mosaic: Boolean = false)
 
 /** A text label. [x]/[y] is its centre (0..1 of the image); [size] is the text height as a fraction of the image width. */
-data class EditText(val id: Long, val text: String, val x: Float, val y: Float, val size: Float, val color: Int)
+data class EditText(val id: Long, val text: String, val x: Float, val y: Float, val size: Float, val color: Int, val sticker: Boolean = false)
 
 enum class FilterPreset { NONE, MONO, SEPIA, VIVID, COOL, WARM, FADE }
 

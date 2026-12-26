@@ -20,3 +20,5 @@ Video editor: fixed a failure when saving an edited video.
 Video editor: a Cut screen in landscape with timeline zoom and several cuts in one video, joined with a smooth dissolve.
 Viewer: deleting now always moves on to the next picture or video.
 Open with: the same viewer as in the app, and going back returns to the app the file came from.
+Photo editor: emoji stickers.
+Video editor: the video behind the editor no longer keeps playing.
