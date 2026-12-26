@@ -17,4 +17,6 @@ Size sliders (brush, eraser, text and more) now go from thin to thick, with a do
 Photo grid: tap a photo to zoom, move and trim it on its own.
 Video editor: saves at the original resolution and quality, fixes for saving HDR and large videos, and a failure now says why.
 Video editor: fixed a failure when saving an edited video.
-Video editor: an enhanced crop screen in landscape with timeline zoom and several cuts in one video, joined with a smooth dissolve.
+Video editor: a Cut screen in landscape with timeline zoom and several cuts in one video, joined with a smooth dissolve.
+Viewer: deleting now always moves on to the next picture or video.
+Open with: the same viewer as in the app, and going back returns to the app the file came from.

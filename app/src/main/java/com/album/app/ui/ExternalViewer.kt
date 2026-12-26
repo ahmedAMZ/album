@@ -1,5 +1,20 @@
 package com.album.app.ui
 
+import com.album.app.data.MediaActions
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.foundation.shape.CircleShape
+import android.provider.OpenableColumns
+import android.provider.MediaStore
+import android.provider.DocumentsContract
+import android.os.Environment
+import android.os.Build
+import android.app.Activity
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -50,8 +65,10 @@ fun ExternalViewer(vm: MainViewModel, uri: Uri, name: String, mime: String, isVi
     var editing by remember { mutableStateOf<Media?>(null) }
 
     LaunchedEffect(uri) {
-        val id = mediaStoreId(uri)
-        val path = if (uri.scheme == "file") uri.path else null
+        val path = if (uri.scheme == "file") uri.path else storagePath(uri)
+        val id = mediaStoreId(uri) ?: if (path == null && Build.VERSION.SDK_INT >= 29 && DocumentsContract.isDocumentUri(ctx, uri)) {
+            runCatching { MediaStore.getMediaUri(ctx, uri)?.lastPathSegment?.toLongOrNull() }.getOrNull()
+        } else null
         if (ctx.hasMediaPermission() && (id != null || path != null)) {
             vm.refresh()
             fun same(m: Media) = if (id != null) m.id == id && m.isVideo == isVideo else m.path == path
@@ -91,68 +108,68 @@ fun ExternalViewer(vm: MainViewModel, uri: Uri, name: String, mime: String, isVi
     }
 }
 
+/** A file the library does not know (a chat, mail, a file manager): the same page and bars as inside the app. */
 @Composable
 private fun SingleFileViewer(uri: Uri, name: String, mime: String, isVideo: Boolean, onClose: () -> Unit) {
+    val ctx = LocalContext.current
     var chrome by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf(false) }
+    val media = remember(uri) {
+        val size = runCatching {
+            ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { if (it.moveToFirst()) it.getLong(0) else 0L }
+        }.getOrNull() ?: 0L
+        // negative id: cannot collide with a library item's saved playback position
+        Media(
+            id = -(uri.toString().hashCode().toLong() and 0xffffffffL) - 1, uri = uri, name = name, isVideo = isVideo,
+            durationMs = 0L, dateTaken = 0L, size = size, width = 0, height = 0, bucketId = 0L, bucketName = "",
+            path = if (uri.scheme == "file") uri.path.orEmpty() else "", mime = mime.ifEmpty { if (isVideo) "video/*" else "image/*" }, isFavorite = false,
+        )
+    }
+    // bars of the system hide together with ours, as in the app's viewer
+    val view = LocalView.current
+    DisposableEffect(chrome) {
+        val c = (ctx as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) }
+        c?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (chrome) c?.show(WindowInsetsCompat.Type.systemBars()) else c?.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose { }
+    }
     BackHandler(onBack = onClose)
     Box(Modifier.fillMaxSize()) {
-        if (isVideo) {
-            val media = remember(uri) {
-                // negative id: cannot collide with a library item's saved playback position
-                Media(
-                    id = -(uri.toString().hashCode().toLong() and 0xffffffffL) - 1, uri = uri, name = name, isVideo = true,
-                    durationMs = 0L, dateTaken = 0L, size = 0L, width = 0, height = 0, bucketId = 0L, bucketName = "",
-                    path = "", mime = mime, isFavorite = false,
-                )
-            }
-            VideoPlayerScreen(media, chrome, { chrome = it }, onInfo = {}, paused = false, onClose = onClose)
-        } else {
-            ZoomImage(uri) { chrome = !chrome }
-        }
+        ViewerPage(
+            m = media, settled = true, onTap = { chrome = !chrome }, active = true, chrome = chrome, onControls = { chrome = it },
+            onSwipeUp = { info = true }, onDismiss = { onClose() }, rotateEnabled = false, onRotated = { false },
+        )
         AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
             Row(
-                Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).statusBarsPadding().padding(8.dp),
+                Modifier.fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent)))
+                    .statusBarsPadding().padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Color.White) }
-                Text(name, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(name, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
             }
         }
+        AnimatedVisibility(chrome, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+            Surface(
+                Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+                shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface,
+            ) {
+                Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    BarButton(Icons.Outlined.Share, R.string.share) { runCatching { MediaActions.share(ctx, listOf(media)) } }
+                    BarButton(Icons.Outlined.Info, R.string.details) { info = true }
+                }
+            }
+        }
+        InfoPanel(info, media) { info = false }
     }
 }
 
-@Composable
-private fun ZoomImage(uri: Uri, onTap: () -> Unit) {
-    val ctx = LocalContext.current
-    var bitmap by remember(uri) { mutableStateOf<Bitmap?>(null) }
-    var failed by remember(uri) { mutableStateOf(false) }
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var pan by remember { mutableStateOf(Offset.Zero) }
-    val tap by rememberUpdatedState(onTap)
-    LaunchedEffect(uri) {
-        bitmap = withContext(Dispatchers.IO) { runCatching { ExifUtil.decodeDisplay(ctx, uri, 4096) }.getOrNull() }
-        failed = bitmap == null
-    }
-    Box(
-        Modifier.fillMaxSize()
-            .pointerInput(uri) {
-                detectTapGestures(
-                    onTap = { tap() },
-                    onDoubleTap = { zoom = if (zoom > 1f) 1f else 2.5f; pan = Offset.Zero },
-                )
-            }
-            .pointerInput(uri) {
-                detectTransformGestures { _, drag, factor, _ ->
-                    zoom = (zoom * factor).coerceIn(1f, 6f)
-                    val mx = size.width * (zoom - 1f) / 2f
-                    val my = size.height * (zoom - 1f) / 2f
-                    pan = Offset((pan.x + drag.x).coerceIn(-mx, mx), (pan.y + drag.y).coerceIn(-my, my))
-                }
-            },
-    ) {
-        val m = Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y }
-        val b = bitmap
-        if (b != null) Image(b.asImageBitmap(), null, m, contentScale = ContentScale.Fit)
-        else if (failed) AsyncImage(uri, null, m, contentScale = ContentScale.Fit)
-    }
+/** "primary:DCIM/a.jpg" of the system's file picker as a real path. */
+private fun storagePath(uri: Uri): String? {
+    if (uri.authority != "com.android.externalstorage.documents") return null
+    val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return null
+    if (!id.startsWith("primary:")) return null
+    @Suppress("DEPRECATION")
+    return Environment.getExternalStorageDirectory().path + "/" + id.substringAfter(':')
 }

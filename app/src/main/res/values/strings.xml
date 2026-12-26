@@ -470,7 +470,9 @@
         <item>Photo grid: tap a photo to zoom, move and trim it on its own.</item>
         <item>Video editor: saves at the original resolution and quality, fixes for saving HDR and large videos, and a failure now says why.</item>
         <item>Video editor: fixed a failure when saving an edited video.</item>
-        <item>Video editor: an enhanced crop screen in landscape with timeline zoom and several cuts in one video, joined with a smooth dissolve.</item>
+        <item>Video editor: a Cut screen in landscape with timeline zoom and several cuts in one video, joined with a smooth dissolve.</item>
+        <item>Viewer: deleting now always moves on to the next picture or video.</item>
+        <item>Open with: the same viewer as in the app, and going back returns to the app the file came from.</item>
     </string-array>
     <string-array name="changes_1_8">
         <item>Documents and personalisation</item>
@@ -557,7 +559,7 @@
     <string name="tip_magic_body">• Paint over what you want gone\n• Use two fingers to zoom and move the picture</string>
     <string name="tip_collage_title">Photo grid</string>
     <string name="tip_collage_body">• Tap a photo to control it\n• Drag the handles to trim its edges\n• One finger moves it, two fingers zoom\n• Swap and Remove are below</string>
-    <string name="ve_enhanced_cut">Enhanced crop</string>
+    <string name="ve_enhanced_cut">Cut</string>
     <string name="cut_kept">Kept %1$s of %2$s</string>
     <string name="cut_split">Split</string>
     <string name="cut_remove">Remove</string>

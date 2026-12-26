@@ -91,7 +91,11 @@ fun ViewerScreen(
     val ctx = LocalContext.current
     val byId by vm.byId.collectAsStateWithLifecycle()
     var removed by remember(req) { mutableStateOf(emptySet<Long>()) }   // pictures deleted / restored while viewing
-    val items = remember(byId, req, removed) { req.ids.filter { it !in removed }.mapNotNull { byId[it] } }
+    // The one being deleted is held here: the library drops it (for a moment or for good) before we have moved on.
+    var held by remember(req) { mutableStateOf<com.album.app.data.Media?>(null) }
+    val items = remember(byId, req, removed, held) {
+        req.ids.filter { it !in removed }.mapNotNull { id -> byId[id] ?: held?.takeIf { it.id == id } }
+    }
     BackHandler(onBack = onClose)
 
     if (items.isEmpty()) {
@@ -118,16 +122,28 @@ fun ViewerScreen(
         }
     }
     val scope = rememberCoroutineScope()
+    val latestItems by rememberUpdatedState(items)
     var pendingRemove by remember { mutableStateOf<Long?>(null) }
     /** Glide to the next picture first (the previous one if this was the last), then drop [id] from the pager. */
     fun removeAndAdvance(id: Long, after: () -> Unit = {}) {
         scope.launch {
-            val idx = items.indexOfFirst { it.id == id }
-            if (idx in 0 until items.lastIndex && pager.currentPage == idx) {
-                try { pager.animateScrollToPage(idx + 1) } catch (_: Exception) {}
+            val list = latestItems
+            val idx = list.indexOfFirst { it.id == id }
+            // chosen by id, not by position: the library reloads while this runs and positions shift
+            val target = (list.getOrNull(idx + 1) ?: list.getOrNull(idx - 1))?.id
+            val watching = idx >= 0 && pager.currentPage == idx && target != null
+            if (idx >= 0) held = list[idx]                   // stays in the pager until the glide is over
+            if (watching) {
+                try { pager.animateScrollToPage(list.indexOfFirst { it.id == target }) } catch (_: Exception) {}
             }
             removed = removed + id
+            held = null
             after()
+            if (watching) {
+                withFrameNanos { }                           // the list is rebuilt
+                val now = latestItems.indexOfFirst { it.id == target }
+                if (now >= 0 && now != pager.currentPage) pager.scrollToPage(now)
+            }
         }
     }
     val launchSender = rememberIntentSenderLauncher {
@@ -137,7 +153,7 @@ fun ViewerScreen(
         vm.refresh()
     }
     /** Launches a consent dialog for an action that makes the current picture disappear from this list. */
-    fun launchRemoving(sender: android.content.IntentSender) { pendingRemove = cur.id; launchSender(sender) }
+    fun launchRemoving(sender: android.content.IntentSender) { held = cur; pendingRemove = cur.id; launchSender(sender) }
     var menu by remember { mutableStateOf(false) }
     var confirmForever by remember { mutableStateOf(false) }
     val view = LocalView.current
@@ -410,14 +426,14 @@ private fun DeleteButton(onTap: () -> Unit, onHold: () -> Unit) {
 }
 
 @Composable
-private fun BarButton(icon: ImageVector, label: Int, tint: Color = Color.Unspecified, onClick: () -> Unit) {
+internal fun BarButton(icon: ImageVector, label: Int, tint: Color = Color.Unspecified, onClick: () -> Unit) {
     IconButton(onClick) {
         Icon(icon, stringResource(label), tint = if (tint == Color.Unspecified) MaterialTheme.colorScheme.onSurface else tint)
     }
 }
 
 @Composable
-private fun ViewerPage(
+internal fun ViewerPage(
     m: Media, settled: Boolean, onTap: () -> Unit, active: Boolean, chrome: Boolean, onControls: (Boolean) -> Unit, onSwipeUp: () -> Unit, onDismiss: (Float) -> Unit,
     rotateEnabled: Boolean, paused: Boolean = false, onRotated: suspend (Int) -> Boolean,
 ) {
@@ -591,7 +607,7 @@ private fun ViewerPage(
  * soft curve as the viewer itself, so it never "jumps" into place. Drag the handle down, tap outside or press back to close.
  */
 @Composable
-private fun InfoPanel(visible: Boolean, m: Media, onDismiss: () -> Unit) {
+internal fun InfoPanel(visible: Boolean, m: Media, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     BackHandler(enabled = visible, onBack = onDismiss)
     val panelScope = rememberCoroutineScope()
