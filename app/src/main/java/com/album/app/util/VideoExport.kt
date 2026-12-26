@@ -27,6 +27,9 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Clock
+import androidx.media3.common.OverlaySettings
+import androidx.media3.effect.StaticOverlaySettings
+import com.album.app.ui.enhance
 import androidx.media3.transformer.DefaultAssetLoaderFactory
 import androidx.media3.transformer.DefaultDecoderFactory
 import androidx.media3.effect.Crop
@@ -65,6 +68,8 @@ data class VideoEdits(
     val ratio: Float? = null,
     /** Free crop: left, top, right, bottom (0..1) of the picture as the user sees it, turned and mirrored. */
     val box: List<Float>? = null,
+    /** Several kept pieces (ms), in order, joined on save. null = just startMs..endMs. */
+    val parts: List<LongRange>? = null,
     /** The photo editor's adjustments. */
     val adjust: Adjustments = Adjustments(),
     /** Texts and drawings on the finished picture, shown for the whole video. */
@@ -266,7 +271,10 @@ class FadingRgbMatrix(
     private val fadeInUs: Long,
     private val fadeOutUs: Long,
     private val totalUs: Long,
+    private val relative: Boolean = false,      // count from the first frame seen: for one piece of a joined video
 ) : RgbMatrix {
+    private var origin = -1L
+
     private val ident = floatArrayOf(
         1f, 0f, 0f, 0f,
         0f, 1f, 0f, 0f,
@@ -276,6 +284,8 @@ class FadingRgbMatrix(
 
     override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray {
         val m = (base ?: ident).copyOf()
+        if (origin < 0) origin = if (relative) presentationTimeUs else 0L
+        @Suppress("NAME_SHADOWING") val presentationTimeUs = presentationTimeUs - origin
         var f = 1f
         if (fadeInUs > 0 && presentationTimeUs < fadeInUs) f = presentationTimeUs.toFloat() / fadeInUs
         if (fadeOutUs > 0 && totalUs > 0) {
@@ -394,6 +404,75 @@ class VoiceCleanProcessor(
 
 @androidx.annotation.OptIn(UnstableApi::class)
 object VideoExport {
+    private const val AUDIO_JOIN_US = 60_000L          // only enough to avoid a click in the sound
+    private const val DISSOLVE_US = 350_000L
+
+    /**
+     * For every joined piece but the first: the last picture before the cut, turned, cropped and coloured like
+     * the video. It melts away over the start of the next piece. Slow, so call it off the main thread.
+     */
+    fun joinFrames(ctx: Context, uri: Uri, e: VideoEdits): List<Bitmap?> {
+        val ranges = e.parts ?: return emptyList()
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(ctx, uri)
+            ranges.dropLast(1).map { range ->
+                try {
+                    r.getFrameAtTime(maxOf(0L, range.last - 30) * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)?.let { likeTheVideo(it, e) }
+                } catch (_: Throwable) { null }
+            }
+        } catch (_: Throwable) {
+            emptyList()                                 // the pieces are then simply joined
+        } finally {
+            try { r.release() } catch (_: Exception) {}
+        }
+    }
+
+    private fun likeTheVideo(frame: Bitmap, e: VideoEdits): Bitmap {
+        val m = android.graphics.Matrix().apply {
+            postScale(if (e.mirror) -1f else 1f, 1f)
+            postRotate(e.rotation.toFloat())
+        }
+        val turned = Bitmap.createBitmap(frame, 0, 0, frame.width, frame.height, m, true)
+        var w = turned.width.toFloat()
+        var h = turned.height.toFloat()
+        e.ratio?.let { if (w / h > it) w = h * it else h = w / it }
+        var left = (turned.width - w) / 2
+        var top = (turned.height - h) / 2
+        e.box?.let { (l, t, right, b) -> left += l * w; top += t * h; w *= right - l; h *= b - t }
+        // kept small: there is one per cut, and it is only seen for a moment
+        val k = minOf(1f, 1280f / maxOf(w, h))
+        val out = Bitmap.createBitmap((w * k).roundToInt().coerceAtLeast(1), (h * k).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+        VideoColor.glMatrix(e)?.let { g ->
+            paint.colorFilter = android.graphics.ColorMatrixColorFilter(floatArrayOf(
+                g[0], g[4], g[8], 0f, g[12] * 255f,
+                g[1], g[5], g[9], 0f, g[13] * 255f,
+                g[2], g[6], g[10], 0f, g[14] * 255f,
+                0f, 0f, 0f, 1f, 0f,
+            ))
+        }
+        Canvas(out).drawBitmap(
+            turned,
+            android.graphics.Rect(left.toInt(), top.toInt(), (left + w).toInt(), (top + h).toInt()),
+            android.graphics.Rect(0, 0, out.width, out.height), paint,
+        )
+        return enhance(out, e.adjust)
+    }
+
+    private fun dissolve(last: Bitmap, width: Int, height: Int) = object : BitmapOverlay() {
+        private var origin = -1L
+        override fun getBitmap(presentationTimeUs: Long) = last
+        override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+            if (origin < 0) origin = presentationTimeUs
+            val t = ((presentationTimeUs - origin).toFloat() / DISSOLVE_US).coerceIn(0f, 1f)
+            return StaticOverlaySettings.Builder()
+                .setScale(width.toFloat() / last.width, height.toFloat() / last.height)
+                .setAlphaScale(1f - t * t * (3 - 2 * t))
+                .build()
+        }
+    }
+
     /** Upright size of the video as it is displayed (rotation metadata applied). */
     fun videoSize(ctx: Context, uri: Uri): Pair<Int, Int> {
         val r = MediaMetadataRetriever()
@@ -464,17 +543,19 @@ object VideoExport {
      * Starts the export; [attempt] counts from 0. Call on the main thread. [onDone] is called on the main thread with
      * null on success, otherwise with a short description of what went wrong.
      */
-    fun start(ctx: Context, uri: Uri, e: VideoEdits, out: File, attempt: Int, onDone: (String?) -> Unit): Transformer {
-        val clip = MediaItem.ClippingConfiguration.Builder()
-            .setStartPositionMs(e.startMs)
-            .setEndPositionMs(e.endMs)
-            .build()
-        val item = MediaItem.Builder().setUri(uri).setClippingConfiguration(clip).build()
-
+    fun start(ctx: Context, uri: Uri, e: VideoEdits, out: File, attempt: Int, joins: List<Bitmap?>, onDone: (String?) -> Unit): Transformer {
         val speed = e.speed.coerceIn(0.25f, 4f)
-        val outUs = ((e.endMs - e.startMs) * 1000L / speed).toLong().coerceAtLeast(1L)
+        val ranges = e.parts ?: listOf(e.startMs..e.endMs)
+        val outUs = (ranges.sumOf { it.last - it.first } * 1000L / speed).toLong().coerceAtLeast(1L)
         val fadeUs = e.fadeMs * 1000L
 
+        // Every kept piece gets its own effects. The fade-in belongs to the first one, the fade-out to the last.
+        val pieces = ranges.mapIndexed { index, range ->
+        val joined = ranges.size > 1
+        val pieceUs = if (joined) (range.last - range.first) * 1000L else outUs
+        val item = MediaItem.Builder().setUri(uri).setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder().setStartPositionMs(range.first).setEndPositionMs(range.last).build(),
+        ).build()
         val video = ArrayList<Effect>()
         // 1) turn + mirror
         if (e.rotation != 0 || e.mirror) {
@@ -498,8 +579,13 @@ object VideoExport {
         val size = e.outputSize()
         // 3) colours and filter, then the adjustments that work pixel by pixel
         val colour = VideoColor.glMatrix(e)
-        if (colour != null) video.add(FadingRgbMatrix(colour, 0L, 0L, outUs))
+        if (colour != null) video.add(FadingRgbMatrix(colour, 0L, 0L, pieceUs))
         if (e.adjust.needsPixels) video.add(AdjustEffect(e.adjust))
+        // the previous picture melts into this piece; texts stay still on top of it
+        val before = if (index > 0) joins.getOrNull(index - 1) else null
+        if (before != null && size.first > 0 && size.second > 0) {
+            video.add(OverlayEffect(ImmutableList.of<TextureOverlay>(dissolve(before, size.first, size.second))))
+        }
         // 4) texts and drawings, on top of the colours
         if (e.texts.isNotEmpty() || e.strokes.isNotEmpty()) {
             val (w, h) = size
@@ -510,13 +596,17 @@ object VideoExport {
             }
         }
         // 5) fades last, so that the texts fade with the picture
-        val fadeIn = if (e.fadeIn) fadeUs else 0L
-        val fadeOut = if (e.fadeOut) fadeUs else 0L
-        if (fadeIn > 0 || fadeOut > 0) video.add(FadingRgbMatrix(null, fadeIn, fadeOut, outUs))
+        // a short dip between joined pieces softens the jump, in the picture and the sound
+        val join = minOf(AUDIO_JOIN_US, pieceUs / 3)
+        val fadeIn = if (index > 0) join else if (e.fadeIn) fadeUs else 0L
+        val fadeOut = if (index < ranges.lastIndex) join else if (e.fadeOut) fadeUs else 0L
+        val showIn = if (e.fadeIn && index == 0) fadeUs else 0L                 // no dark fade at the joins
+        val showOut = if (e.fadeOut && index == ranges.lastIndex) fadeUs else 0L
+        if (showIn > 0 || showOut > 0) video.add(FadingRgbMatrix(null, showIn, showOut, pieceUs, relative = joined))
 
         val audio = ArrayList<AudioProcessor>()
         val needAudio = e.volume != 1f || e.denoise > 0 || fadeIn > 0 || fadeOut > 0
-        if (!e.mute && needAudio) audio.add(VoiceCleanProcessor(e.volume, e.denoise, fadeIn, fadeOut, outUs))
+        if (!e.mute && needAudio) audio.add(VoiceCleanProcessor(e.volume, e.denoise, fadeIn, fadeOut, pieceUs))
 
         // Media3 1.5.0 does not expose EditedMediaItem.Builder.setSpeed().
         // Apply the speed curve as a video effect instead.
@@ -530,11 +620,13 @@ object VideoExport {
                 )
             )
         }
-        val edited = EditedMediaItem.Builder(item)
+        EditedMediaItem.Builder(item)
             .setRemoveAudio(e.mute)
             .setEffects(Effects(audio, video))
             .build()
+        }
 
+        val size = e.outputSize()
         // Same quality as the original: same resolution and frame rate, and the original's bit rate (less only in
         // proportion to what was cropped away). HEVC for HEVC sources and for anything bigger than 1080p, H.264
         // otherwise; the second attempt uses the other one, in case this phone's encoder refuses the first.
@@ -570,10 +662,10 @@ object VideoExport {
             .build()
         // HDR is kept when the colours are left alone. Colour changes, texts and drawings work in SDR, so then (and after
         // a failure) HDR is turned into SDR with OpenGL, which does not need any special support from the decoder.
-        val untouched = !e.hasAdjust && e.filter == 0 && e.texts.isEmpty() && e.strokes.isEmpty() && !e.fadeIn && !e.fadeOut
+        val untouched = !e.hasAdjust && e.filter == 0 && e.texts.isEmpty() && e.strokes.isEmpty() && !e.fadeIn && !e.fadeOut && e.parts == null
         val hdr = if (attempt == 0 && hevc && untouched) Composition.HDR_MODE_KEEP_HDR
             else Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL
-        val composition = Composition.Builder(EditedMediaItemSequence.Builder(edited).build()).setHdrMode(hdr).build()
+        val composition = Composition.Builder(EditedMediaItemSequence.Builder(pieces).build()).setHdrMode(hdr).build()
         transformer.start(composition, out.absolutePath)
         return transformer
     }

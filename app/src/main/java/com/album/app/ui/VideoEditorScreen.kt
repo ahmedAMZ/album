@@ -1,5 +1,6 @@
 package com.album.app.ui
 
+import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -154,6 +155,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
             var dur by remember { mutableLongStateOf(media.durationMs.coerceAtLeast(1000L)) }
             var ed by remember { mutableStateOf(VideoEdits(endMs = media.durationMs.coerceAtLeast(1000L))) }
             var tool by remember { mutableStateOf<VTool?>(null) }
+            var cutting by remember { mutableStateOf(false) }          // the enhanced crop screen is open
             var snapshot by remember { mutableStateOf(ed) }
             var playing by remember { mutableStateOf(true) }
             var pos by remember { mutableLongStateOf(0L) }
@@ -196,6 +198,11 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                 while (true) {
                     val p = exo.currentPosition
                     pos = p
+                    if (cutting) { delay(50); continue }                    // that screen drives the player itself
+                    val gaps = latest.parts
+                    if (gaps != null && exo.isPlaying && gaps.none { p in it }) {
+                        exo.seekTo(gaps.firstOrNull { it.first > p }?.first ?: gaps.first().first)
+                    }
                     val s = latest.startMs
                     val en = latest.endMs
                     if (exo.playbackState == Player.STATE_ENDED || p >= en - 40 || p < s - 400) {
@@ -228,6 +235,18 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                 }
             }
             LaunchedEffect(ed.speed) { exo.setPlaybackSpeed(ed.speed) }
+            if (cutting) {
+                EnhancedCutScreen(
+                    exo, media.uri, dur, if (ed.srcW > 0 && ed.srcH > 0) ed.srcW.toFloat() / ed.srcH else 16f / 9f,
+                    ed.parts ?: listOf(ed.startMs..minOf(ed.endMs, dur)),
+                    onCancel = { cutting = false },
+                    onDone = { list ->
+                        ed = ed.copy(startMs = list.first().first, endMs = list.last().last, parts = list.takeIf { it.size > 1 })
+                        cutting = false
+                        exo.seekTo(list.first().first)
+                    },
+                )
+            }
             LaunchedEffect(ed.mute, ed.volume) { exo.volume = if (ed.mute) 0f else min(1f, ed.volume) }
 
             fun openTool(t: VTool) { snapshot = ed; tool = t }
@@ -242,6 +261,8 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                 else onClose()
             }
             BackHandler { requestClose() }
+
+            val joins = remember { arrayOf<List<android.graphics.Bitmap?>>(emptyList()) }
 
             fun export(attempt: Int) {
                 val out = File(ctx.cacheDir, "export_${System.currentTimeMillis()}.mp4")
@@ -259,7 +280,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                     }
                 }
                 try {
-                    transformer[0] = VideoExport.start(ctx, media.uri, ed, out, attempt) { error ->
+                    transformer[0] = VideoExport.start(ctx, media.uri, ed, out, attempt, joins[0]) { error ->
                         transformer[0] = null
                         if (error != null) failed(error)
                         else scope.launch {
@@ -290,6 +311,8 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                 exportProgress = 0
                 scope.launch {
                     delay(300)
+                    val edit = ed
+                    joins[0] = withContext(Dispatchers.IO) { VideoExport.joinFrames(ctx, media.uri, edit) }
                     if (exportProgress != null) export(0)
                 }
             }
@@ -379,7 +402,8 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                                     }
                                 },
                             ) {
-                                AndroidView(
+                                // made again when that screen closes, so that the player gets this view back
+                                if (!cutting) AndroidView(
                                     factory = { c -> android.view.TextureView(c).also { exo.setVideoTextureView(it) } },
                                     update = { tv ->
                                         tv.setLayerPaint(colorPaint)
@@ -423,7 +447,13 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                     // ---- trim strip + tools ----
                     TrimBar(
                         frames = frames, durMs = dur, startMs = ed.startMs, endMs = ed.endMs, posMs = pos,
-                        onRange = { s, e2 -> ed = ed.copy(startMs = s, endMs = e2) },
+                        onRange = { s, e2 ->
+                            // the trim handles also cut the pieces chosen in the enhanced crop
+                            val left = ed.parts?.mapNotNull { r ->
+                                (maxOf(r.first, s)..minOf(r.last, e2)).takeIf { it.last - it.first >= 200 }
+                            }?.takeIf { it.isNotEmpty() }
+                            ed = ed.copy(startMs = left?.first()?.first ?: s, endMs = left?.last()?.last ?: e2, parts = left?.takeIf { it.size > 1 })
+                        },
                         onSeek = { exo.seekTo(it) },
                     )
                     Spacer(Modifier.height(10.dp))
@@ -440,6 +470,7 @@ fun VideoEditorScreen(media: Media, onClose: () -> Unit, onSaved: () -> Unit) {
                             ed = ed.copy(adjust = ed.adjust.copy(brightness = to.brightness, contrast = to.contrast, saturation = to.saturation))
                         }
                         ToolTile(Icons.Outlined.CropRotate, stringResource(R.string.ve_crop), ed.rotation != 0 || ed.mirror || ed.ratio != null || ed.box != null, onReset = { resetDone(ed.copy(rotation = 0, mirror = false, ratio = null, box = null)) }) { openTool(VTool.Crop) }
+                        ToolTile(Icons.Outlined.ContentCut, stringResource(R.string.ve_enhanced_cut), ed.parts != null, onReset = { resetDone(ed.copy(parts = null, startMs = 0L, endMs = dur)) }) { exo.pause(); cutting = true }
                         ToolTile(Icons.Outlined.Tune, stringResource(R.string.ve_adjust), ed.hasAdjust && ed.adjust != QuickFix, onReset = { resetDone(ed.copy(adjust = Adjustments())) }) { openTool(VTool.Adjust) }
                         ToolTile(Icons.Outlined.PhotoFilter, stringResource(R.string.ve_filters), ed.filter != 0, onReset = { resetDone(ed.copy(filter = 0, filterStrength = 1f)) }) { openTool(VTool.Filters) }
                         ToolTile(Icons.Outlined.TextFields, stringResource(R.string.tool_text), ed.texts.isNotEmpty(), onReset = { confirmClear = VTool.Text }) { openTool(VTool.Text) }
